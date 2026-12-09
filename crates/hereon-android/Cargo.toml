@@ -1,0 +1,16 @@
+[package]
+name = "hereon-android"
+version = "0.1.0"
+edition = "2024"
+description = "Hereon 手機原生共享函式庫（提供 Android JNI 與通用 C-ABI 嵌入式節點啟動）"
+
+[lib]
+name = "hereon_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hereon-node = { path = "../hereon-node" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+jni = "0.22.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -1,0 +1,18 @@
+{
+  "name": "Hereon｜無伺服器去中心化社群",
+  "short_name": "Hereon",
+  "description": "完全無伺服器、零演算法、純時間軸與點對點即時分享的個人主權社群平台。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#C85A32",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

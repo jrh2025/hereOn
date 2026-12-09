@@ -1,0 +1,30 @@
+# Rust 建置產物
+/target
+Cargo.lock
+
+# 前端相依與編譯產物（僅於開發期產生）
+/web/node_modules
+/web/dist
+
+# 執行期本機資料與備份檔
+/data
+/demo-data
+*.db
+*.db-wal
+*.db-shm
+*.hereon-backup
+
+# 系統與編輯器暫存檔
+.DS_Store
+Thumbs.db
+*.log
+*.tsbuildinfo
+.env
+.env.*
+
+# Android 本機建置與打包產物
+/mobile/android/local.properties
+/mobile/android/.gradle/
+/mobile/android/app/build/
+/mobile/android/app/src/main/jniLibs/
+/dist/

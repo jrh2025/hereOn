@@ -1,0 +1,953 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Ban,
+  BellRing,
+  Camera,
+  Check,
+  ChevronRight,
+  Clock,
+  Copy,
+  FileText,
+  MessageSquare,
+  Radar,
+  RefreshCw,
+  Send,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { api, shortPubkey } from '../api';
+import { shareFriendCard } from '../mobileBridge';
+import type {
+  Circle,
+  DiscoveredPeer,
+  PeerWithStatus,
+  SuggestedFriend,
+  TicketPayload,
+} from '../types';
+import { QrScannerModal } from './QrScannerModal';
+import { Avatar } from './Avatar';
+
+interface Props {
+  circles: Circle[];
+  peers: PeerWithStatus[];
+  refreshNonce?: number;
+  initialInvite?: { ticket: string; name?: string } | null;
+  onConsumeInitialInvite?: () => void;
+  onOpenFriend?: (pubkey: string) => void;
+  onOpenChat?: (pubkey: string) => void;
+  onRefresh: () => void;
+  onToast: (msg: string) => void;
+}
+
+export const PeersPanel: React.FC<Props> = ({
+  circles,
+  peers,
+  refreshNonce = 0,
+  initialInvite,
+  onConsumeInitialInvite,
+  onOpenFriend,
+  onOpenChat,
+  onRefresh,
+  onToast,
+}) => {
+  const [myTicket, setMyTicket] = useState<TicketPayload | null>(null);
+  const [nearby, setNearby] = useState<DiscoveredPeer[]>([]);
+  const [suggestions, setSuggestions] = useState<SuggestedFriend[]>([]);
+  const [scanningNearby, setScanningNearby] = useState(false);
+
+  const [ticketInput, setTicketInput] = useState('');
+  const [aliasInput, setAliasInput] = useState('');
+  const [greetingInput, setGreetingInput] = useState('');
+  const [selectedCircles, setSelectedCircles] = useState<string[]>(['摯友']);
+  const [acceptCircleMap, setAcceptCircleMap] = useState<Record<string, string[]>>({});
+
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const loadDiscovery = useCallback(async () => {
+    setScanningNearby(true);
+    try {
+      const [nearbyList, sugList] = await Promise.all([
+        api.discoverNearby().catch(() => [] as DiscoveredPeer[]),
+        api.getFriendSuggestions().catch(() => [] as SuggestedFriend[]),
+      ]);
+      setNearby(nearbyList);
+      setSuggestions(sugList);
+    } finally {
+      setScanningNearby(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    api
+      .getMyTicket()
+      .then(setMyTicket)
+      .catch(() => {});
+    loadDiscovery();
+    const timer = setInterval(loadDiscovery, 4500);
+    return () => clearInterval(timer);
+  }, [loadDiscovery, refreshNonce]);
+
+  const incomingRequests = peers.filter((p) => p.peer.relationship === 'incoming_pending');
+  const acceptedPeers = peers.filter((p) => p.peer.relationship === 'accepted');
+  const outgoingRequests = peers.filter((p) => p.peer.relationship === 'outgoing_pending');
+  const blockedPeers = peers.filter((p) => p.peer.relationship === 'blocked');
+
+  const toggleCircleSelection = (name: string) => {
+    setSelectedCircles((prev) =>
+      prev.includes(name) ? prev.filter((c) => c !== name) : [...prev, name],
+    );
+  };
+
+  const toggleAcceptCircle = (pubkey: string, name: string) => {
+    setAcceptCircleMap((prev) => {
+      const current = prev[pubkey] ?? ['摯友'];
+      const next = current.includes(name)
+        ? current.filter((c) => c !== name)
+        : [...current, name];
+      return {
+        ...prev,
+        [pubkey]: next.length > 0 ? next : ['預設'],
+      };
+    });
+  };
+
+  const handleCopyTicket = async () => {
+    if (!myTicket) return;
+    await navigator.clipboard.writeText(myTicket.ticket);
+    onToast('已複製你的邀請碼');
+  };
+
+  const handleShareTicket = async () => {
+    if (!myTicket) return;
+    const inviteLink = `hereon://add?ticket=${encodeURIComponent(myTicket.ticket)}&name=${encodeURIComponent(myTicket.display_name)}`;
+    const msg = `來加我成為 Hereon 好友！\n\n點擊邀請連結即可開啟加好友：\n${inviteLink}\n\n若未自動跳轉，複製這段文字貼回 Hereon 也能加好友：\n${myTicket.ticket}`;
+    const result = await shareFriendCard('邀請你加入我的 Hereon 好友圈', msg);
+    if (result === 'copied') {
+      onToast('已複製邀請訊息，貼給 LINE 或任何通訊軟體好友即可跨網路互加');
+    }
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        onToast('剪貼簿目前沒有文字內容');
+        return;
+      }
+      setTicketInput(text.trim());
+      onToast('已貼上邀請訊息，按下方「送出好友邀請」即可！');
+    } catch {
+      onToast('無法自動讀取剪貼簿，請長按輸入框手動貼上');
+    }
+  };
+
+  const handleSendRequestFromTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticketInput.trim()) return;
+    setBusy(true);
+    try {
+      const res = await api.sendFriendRequest(
+        ticketInput.trim(),
+        aliasInput.trim(),
+        selectedCircles.length > 0 ? selectedCircles : ['摯友'],
+        greetingInput.trim(),
+      );
+      setTicketInput('');
+      setAliasInput('');
+      setGreetingInput('');
+      onToast(res.message);
+      onRefresh();
+      loadDiscovery();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '無法識別此邀請碼，請確認內容完整');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddInitialInvite = async () => {
+    if (!initialInvite) return;
+    setBusy(true);
+    try {
+      const res = await api.sendFriendRequest(
+        initialInvite.ticket,
+        initialInvite.name || '',
+        ['摯友'],
+        '嗨！我從分享連結點進來加你好友了',
+      );
+      onToast(res.message);
+      onConsumeInitialInvite?.();
+      onRefresh();
+      loadDiscovery();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '送出好友邀請失敗');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickAddSuggestion = async (s: SuggestedFriend) => {
+    setBusy(true);
+    try {
+      const res = await api.sendFriendRequest(
+        s.ticket_encoded,
+        s.display_name,
+        ['摯友'],
+        `嗨！我們都認識 ${s.mutual_friends.slice(0, 2).join('、')}，想加你為好友`,
+      );
+      onToast(res.message);
+      onRefresh();
+      loadDiscovery();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '送出邀請失敗');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickAddNearby = async (d: DiscoveredPeer) => {
+    setBusy(true);
+    try {
+      const res = await api.sendFriendRequest(
+        d.ticket_encoded,
+        d.display_name,
+        ['摯友'],
+        '嗨！我在附近看到你，想加個好友',
+      );
+      onToast(res.message);
+      onRefresh();
+      loadDiscovery();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '送出好友邀請失敗');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAccept = async (item: PeerWithStatus) => {
+    setBusy(true);
+    try {
+      const chosenCircles = acceptCircleMap[item.peer.peer_pubkey] ?? ['摯友'];
+      const st = await api.acceptFriendRequest(
+        item.peer.peer_pubkey,
+        item.peer.alias,
+        chosenCircles,
+      );
+      onToast(
+        st.status.online
+          ? `你和「${item.peer.alias}」已成為好友，正在更新彼此動態！`
+          : `已同意「${item.peer.alias}」的好友邀請，對方上線後會自動同步`,
+      );
+      onRefresh();
+      loadDiscovery();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '接受邀請失敗');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSync = async (item: PeerWithStatus) => {
+    setBusy(true);
+    try {
+      const st = await api.syncPeer(item.peer.peer_pubkey);
+      onToast(
+        st.online
+          ? `已和「${item.peer.alias}」更新最新動態`
+          : `「${item.peer.alias}」目前不在線上`,
+      );
+      onRefresh();
+      loadDiscovery();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : `「${item.peer.alias}」目前不在線上`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTogglePeerCircle = async (item: PeerWithStatus, circleName: string) => {
+    const cur = item.peer.circles;
+    const next = cur.includes(circleName)
+      ? cur.filter((c) => c !== circleName)
+      : [...cur, circleName];
+    await api.updatePeer(item.peer.peer_pubkey, {
+      circles: next.length > 0 ? next : ['預設'],
+    });
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* 0. 透過邀請連結直接跳轉進來的一鍵確認框 */}
+      {initialInvite && (
+        <section className="rounded-3xl border-2 border-[var(--accent)] bg-[var(--surface)] p-5 shadow-xs space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-base text-[var(--accent)]">
+                收到來自連結的好友名片
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                要邀請「{initialInvite.name || '這位朋友'}」成為你的 Hereon 好友嗎？
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onConsumeInitialInvite?.()}
+              className="p-1.5 rounded-full hover:bg-[var(--surface-muted)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleAddInitialInvite}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold py-2.5 text-sm cursor-pointer disabled:opacity-50"
+            >
+              <UserPlus className="w-4 h-4" />
+              立即送出好友邀請
+            </button>
+            <button
+              type="button"
+              onClick={() => onConsumeInitialInvite?.()}
+              className="rounded-xl border border-[var(--border)] px-4 py-2.5 text-xs font-medium cursor-pointer"
+            >
+              略過
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* 1. 收到的好友邀請 */}
+      {incomingRequests.length > 0 && (
+        <section className="rounded-3xl border-2 border-[var(--accent)] bg-[var(--surface)] p-5 shadow-xs space-y-3">
+          <h2 className="font-bold text-base flex items-center gap-2 text-[var(--accent)]">
+            <BellRing className="w-5 h-5" />
+            收到的好友邀請（{incomingRequests.length}）
+          </h2>
+          <div className="space-y-3">
+            {incomingRequests.map((item) => {
+              const chosen = acceptCircleMap[item.peer.peer_pubkey] ?? ['摯友'];
+              return (
+                <div
+                  key={item.peer.peer_pubkey}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center justify-center shrink-0">
+                      {item.peer.alias.slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm truncate">{item.peer.alias}</p>
+                      <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                        {shortPubkey(item.peer.peer_pubkey)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {item.peer.request_message && (
+                    <div className="rounded-xl bg-[var(--surface-muted)] px-3 py-2 text-xs">
+                      「{item.peer.request_message}」
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-[11px] text-[var(--text-muted)] mb-1.5">加入好友分類：</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {circles.map((c) => {
+                        const active = chosen.includes(c.name);
+                        return (
+                          <button
+                            key={c.name}
+                            type="button"
+                            onClick={() => toggleAcceptCircle(item.peer.peer_pubkey, c.name)}
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] border cursor-pointer ${
+                              active
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                                : 'border-[var(--border)] text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {c.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleAccept(item)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--verified)] text-white font-semibold py-2 px-3 text-xs cursor-pointer hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      確認成為好友
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        await api.rejectFriendRequest(item.peer.peer_pubkey);
+                        onToast(`已婉拒「${item.peer.alias}」的邀請`);
+                        onRefresh();
+                        loadDiscovery();
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] px-3 py-2 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      略過
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        await api.blockPeer(item.peer.peer_pubkey);
+                        onToast(`已封鎖「${item.peer.alias}」`);
+                        onRefresh();
+                        loadDiscovery();
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] px-3 py-2 text-xs text-red-600 hover:bg-red-500/10 cursor-pointer"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      封鎖
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 2. 跨網路共同好友推薦：你可能認識的人（不用同 Wi-Fi、4G/5G 也能推薦） */}
+      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-[var(--accent)]" />
+            你可能認識的人（共同好友推薦）
+          </h2>
+          <button
+            type="button"
+            onClick={loadDiscovery}
+            disabled={scanningNearby}
+            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanningNearby ? 'animate-spin' : ''}`} />
+            更新推薦
+          </button>
+        </div>
+        <p className="text-xs text-[var(--text-muted)] mb-3">
+          即使分散在不同地方、各自使用行動網路或不同 Wi-Fi，系統也會透過已連線的共同好友幫你找到可能認識的朋友。
+        </p>
+
+        {suggestions.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--bg)] p-4 text-xs text-[var(--text-muted)] text-center leading-relaxed">
+            目前還沒有共同好友推薦（先透過下方「分享邀請連結」加一位好友並上線互動，他的朋友名單就會出現在這裡）。
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {suggestions.map((s) => (
+              <div
+                key={s.pubkey}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3.5"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center justify-center shrink-0">
+                    {s.display_name.slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{s.display_name}</p>
+                    <p className="text-[11px] text-[var(--accent)] truncate">
+                      {s.mutual_count} 位共同好友：{s.mutual_friends.slice(0, 3).join('、')}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleQuickAddSuggestion(s)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-3.5 py-2 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  加好友
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 3. 用連結、邀請碼或 QR Code 加好友（遠端跨網日常最常用） */}
+      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <UserPlus className="w-5 h-5 text-[var(--accent)]" />
+            用連結、邀請碼或 QR Code 加好友
+          </h2>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handlePasteFromClipboard}
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5 text-[var(--accent)]" />
+              貼上剪貼簿
+            </button>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5 text-[var(--accent)]" />
+              掃描 QR Code
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSendRequestFromTicket} className="space-y-3">
+          <input
+            type="text"
+            value={ticketInput}
+            onChange={(e) => setTicketInput(e.target.value)}
+            placeholder="貼上朋友的邀請連結、邀請碼或整段 LINE 訊息都可以…"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs sm:text-sm outline-none focus:border-[var(--accent)]"
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={aliasInput}
+              onChange={(e) => setAliasInput(e.target.value)}
+              placeholder="備註暱稱（選填）"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs sm:text-sm outline-none focus:border-[var(--accent)]"
+            />
+            <input
+              type="text"
+              value={greetingInput}
+              onChange={(e) => setGreetingInput(e.target.value)}
+              placeholder="打聲招呼（選填，例如：嗨！我是小明）"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs sm:text-sm outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+          <div>
+            <p className="text-xs text-[var(--text-muted)] mb-1.5">對方同意後放到哪個分類（可複選）：</p>
+            <div className="flex flex-wrap gap-1.5">
+              {circles.map((c) => {
+                const active = selectedCircles.includes(c.name);
+                return (
+                  <button
+                    key={c.name}
+                    type="button"
+                    onClick={() => toggleCircleSelection(c.name)}
+                    className={`rounded-full px-3 py-1 text-xs font-medium border cursor-pointer transition ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                        : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={busy || !ticketInput.trim()}
+            className="w-full rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold py-2.5 text-sm disabled:opacity-50 cursor-pointer"
+          >
+            送出好友邀請
+          </button>
+        </form>
+      </section>
+
+      {/* 4. 我的專屬邀請名片與一鍵分享 */}
+      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <h2 className="font-bold text-base mb-1 flex items-center gap-2">
+          <ShieldCheck className="w-5 h-5 text-[var(--verified)]" />
+          我的個人名片與分享連結
+        </h2>
+        <p className="text-xs text-[var(--text-muted)] mb-4">
+          傳給 LINE、IG 或通訊軟體上的朋友，不管對方在不在身邊都能點擊連結或掃描加好友。
+        </p>
+
+        {myTicket ? (
+          <div className="flex flex-col sm:flex-row items-center gap-4">
+            <div
+              className="w-40 h-40 rounded-2xl bg-white p-2 border border-[var(--border)] shrink-0 [&>svg]:w-full [&>svg]:h-full"
+              dangerouslySetInnerHTML={{ __html: myTicket.qr_svg }}
+            />
+            <div className="w-full min-w-0 space-y-2.5">
+              <div className="rounded-xl bg-[var(--surface-muted)] p-2.5 text-[11px] font-mono break-all max-h-20 overflow-y-auto">
+                {myTicket.ticket}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleShareTicket}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  一鍵分享邀請連結（LINE／訊息）
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyTicket}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] hover:bg-[var(--surface-muted)] px-4 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  複製邀請碼
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--text-muted)]">正在產生你的個人名片…</p>
+        )}
+      </section>
+
+      {/* 5. 我的好友名單 */}
+      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <h2 className="font-bold text-base mb-3">我的好友（{acceptedPeers.length}）</h2>
+        {acceptedPeers.length === 0 ? (
+          <p className="text-sm text-[var(--text-muted)] py-4 text-center">
+            還沒加入任何好友。點上方「一鍵分享邀請連結」傳給朋友吧！
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {acceptedPeers.map((item) => {
+              const { peer, status } = item;
+              return (
+                <div
+                  key={peer.peer_pubkey}
+                  onClick={() => onOpenFriend?.(peer.peer_pubkey)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenFriend?.(peer.peer_pubkey);
+                    }
+                  }}
+                  className="rounded-2xl border border-[var(--border)] hover:border-[var(--accent)]/60 bg-[var(--bg)] p-3.5 space-y-2.5 cursor-pointer transition"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <Avatar
+                        name={peer.alias}
+                        avatarMediaId={peer.profile?.avatar_media_id}
+                        sizeClass="w-10 h-10"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm truncate flex items-center gap-1">
+                            {peer.alias}
+                            <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                          </span>
+                          {status.online ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                              <Wifi className="w-3 h-3" />
+                              在線上
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
+                              <WifiOff className="w-3 h-3" />
+                              離線中（上線會自動同步）
+                            </span>
+                          )}
+                        </div>
+                        {peer.profile?.bio?.visible && peer.profile.bio.value && (
+                          <p className="text-xs text-[var(--text-muted)] mt-1 truncate">
+                            {peer.profile.bio.value}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {onOpenChat && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenChat(peer.peer_pubkey)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2 py-1.5 text-[11px] font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
+                          title="私訊好友"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenFriend?.(peer.peer_pubkey)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)]/12 text-[var(--accent)] px-2.5 py-1.5 text-[11px] font-semibold hover:bg-[var(--accent)]/20 cursor-pointer"
+                        title="查看好友的所有貼文與個人資料"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>查看貼文</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSync(item)}
+                        disabled={busy}
+                        title="更新最新動態"
+                        className="p-2 rounded-xl border border-[var(--border)] hover:bg-[var(--surface-muted)] cursor-pointer disabled:opacity-40"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.blockPeer(peer.peer_pubkey);
+                          onToast(`已封鎖「${peer.alias}」`);
+                          onRefresh();
+                          loadDiscovery();
+                        }}
+                        title="封鎖好友"
+                        className="p-2 rounded-xl border border-[var(--border)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                      >
+                        <Ban className="w-3.5 h-3.5 text-amber-600" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (confirm(`確定解除與「${peer.alias}」的好友關係嗎？`)) {
+                            await api.deletePeer(peer.peer_pubkey);
+                            onRefresh();
+                            loadDiscovery();
+                          }
+                        }}
+                        title="移除好友"
+                        className="p-2 rounded-xl border border-[var(--border)] hover:bg-red-500/10 text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    className="flex flex-wrap gap-1.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {circles.map((c) => {
+                      const inCircle = peer.circles.includes(c.name);
+                      return (
+                        <button
+                          key={c.name}
+                          type="button"
+                          onClick={() => handleTogglePeerCircle(item, c.name)}
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] border cursor-pointer transition ${
+                            inCircle
+                              ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)] font-medium'
+                              : 'border-[var(--border)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 6. 已送出等待確認中的邀請 */}
+      {outgoingRequests.length > 0 && (
+        <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-600" />
+            已送出邀請（等待對方同意：{outgoingRequests.length}）
+          </h2>
+          <div className="space-y-2.5">
+            {outgoingRequests.map((item) => (
+              <div
+                key={item.peer.peer_pubkey}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm truncate">{item.peer.alias}</span>
+                    <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      等待對方按下同意
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const res = await api.resendFriendRequest(item.peer.peer_pubkey);
+                        onToast(res.message);
+                        onRefresh();
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
+                  >
+                    <Send className="w-3 h-3" />
+                    再提醒一次
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.rejectFriendRequest(item.peer.peer_pubkey);
+                      onToast(`已取消對「${item.peer.alias}」的好友邀請`);
+                      onRefresh();
+                      loadDiscovery();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs text-red-600 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    取消邀請
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 7. 面對面／同一 Wi-Fi 快捷（選用） */}
+      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <Radar className="w-5 h-5 text-[var(--accent)]" />
+            面對面／同一 Wi-Fi 的附近朋友（快捷）
+          </h2>
+          <button
+            type="button"
+            onClick={loadDiscovery}
+            disabled={scanningNearby}
+            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanningNearby ? 'animate-spin' : ''}`} />
+            搜尋附近
+          </button>
+        </div>
+        <p className="text-xs text-[var(--text-muted)] mb-3">
+          當大家剛好聚在一起連著同一個 Wi-Fi 時，不用傳連結也能直接看到彼此一鍵加好友。
+        </p>
+
+        {nearby.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--bg)] p-4 text-xs text-[var(--text-muted)] text-center">
+            目前同一個 Wi-Fi 內沒有其他同時開啟 Hereon 的朋友。
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {nearby.map((d) => (
+              <div
+                key={d.pubkey}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3.5"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] font-bold flex items-center justify-center shrink-0">
+                    {d.display_name.slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{d.display_name}</p>
+                    <p className="text-[11px] text-[var(--text-muted)] truncate">
+                      {d.bio || '在同一個 Wi-Fi 附近'}
+                    </p>
+                  </div>
+                </div>
+
+                {d.relationship === 'accepted' ? (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/12 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
+                    <UserCheck className="w-3.5 h-3.5" />
+                    已是好友
+                  </span>
+                ) : d.relationship === 'outgoing_pending' ? (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-amber-500/12 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 shrink-0">
+                    <Clock className="w-3.5 h-3.5" />
+                    等待確認中
+                  </span>
+                ) : d.relationship === 'incoming_pending' ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      const item = peers.find((p) => p.peer.peer_pubkey === d.pubkey);
+                      if (item) handleAccept(item);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[var(--verified)] text-white px-3 py-1.5 text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    同意好友
+                  </button>
+                ) : d.relationship === 'blocked' ? (
+                  <span className="text-xs text-red-500 shrink-0">已封鎖</span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleQuickAddNearby(d)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-3.5 py-2 text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    加為好友
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 已封鎖名單 */}
+      {blockedPeers.length > 0 && (
+        <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <h3 className="font-bold text-xs text-[var(--text-muted)] mb-2">
+            已封鎖名單（{blockedPeers.length}）
+          </h3>
+          <div className="space-y-2">
+            {blockedPeers.map((item) => (
+              <div
+                key={item.peer.peer_pubkey}
+                className="flex items-center justify-between text-xs rounded-xl bg-[var(--bg)] px-3 py-2"
+              >
+                <span className="truncate">{item.peer.alias}</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api.deletePeer(item.peer.peer_pubkey);
+                    onToast(`已解除封鎖「${item.peer.alias}」`);
+                    onRefresh();
+                    loadDiscovery();
+                  }}
+                  className="text-[var(--accent)] font-medium hover:underline cursor-pointer"
+                >
+                  解除封鎖
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <QrScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDecoded={(code) => {
+          setTicketInput(code);
+          onToast('已掃描到好友邀請名片，按送出即可！');
+        }}
+      />
+    </div>
+  );
+};

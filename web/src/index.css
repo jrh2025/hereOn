@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #FAF8F4;
+  --surface: #FFFFFF;
+  --surface-muted: #F2EDE4;
+  --text: #1E1C1A;
+  --text-muted: #6C655D;
+  --border: #E8E2D9;
+  --accent: #C85A32;
+  --accent-hover: #B24C27;
+  --verified: #1E8E68;
+  --font-scale: 1;
+}
+
+html.dark {
+  --bg: #141413;
+  --surface: #1E1D1B;
+  --surface-muted: #292724;
+  --text: #F2EFE9;
+  --text-muted: #A39B90;
+  --border: #33302B;
+  --accent: #E06D44;
+  --accent-hover: #C85A32;
+  --verified: #34D399;
+}
+
+html {
+  font-size: calc(16px * var(--font-scale));
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  margin: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.HereonMobile" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:statusBarColor">#FAF8F4</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

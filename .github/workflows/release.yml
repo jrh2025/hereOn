@@ -1,0 +1,122 @@
+name: 建置 Hereon 跨平台單檔與獨立 Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+jobs:
+  build-desktop:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin_name: hereon-node.exe
+            artifact_name: hereon-node-windows-x86_64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin_name: hereon-node
+            artifact_name: hereon-node-linux-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bin_name: hereon-node
+            artifact_name: hereon-node-macos-arm64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: 簽出程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 建置響應式 PWA 前端
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: 設定 Rust 工具鏈
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: 快取 Cargo 依賴
+        uses: Swatinem/rust-cache@v2
+
+      - name: 執行核心測試
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --workspace
+
+      - name: 編譯可攜式單檔執行檔
+        run: cargo build --release -p hereon-node --target ${{ matrix.target }}
+
+      - name: 上傳可攜執行檔產物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: target/${{ matrix.target }}/release/${{ matrix.bin_name }}
+
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 簽出程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 建置響應式 PWA 前端
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: 安裝 Java 17 與 Android SDK/NDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 安裝 Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: 透過 sdkmanager 安裝 NDK 與 Build-Tools 36
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+
+      - name: 設定 Rust Android 工具鏈與 cargo-ndk
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: 快取 Cargo 依賴
+        uses: Swatinem/rust-cache@v2
+
+      - name: 安裝 cargo-ndk 並編譯 libhereon_android.so (arm64-v8a)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+        run: |
+          cargo install cargo-ndk --locked
+          mkdir -p mobile/android/app/src/main/jniLibs
+          cargo ndk -t arm64-v8a --platform 24 -o mobile/android/app/src/main/jniLibs build --release -p hereon-android
+
+      - name: 執行 Gradle assembleDebug 產出 APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: 上傳獨立手機 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hereon-android-arm64-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk

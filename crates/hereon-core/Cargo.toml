@@ -1,0 +1,31 @@
+[package]
+name = "hereon-core"
+version = "0.1.0"
+edition = "2024"
+description = "Hereon 完全無伺服器去中心化社群平台核心引擎（SQLite + FTS5 + Ed25519 + iroh P2P）"
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+ed25519-dalek = { version = "3.0.0", features = ["serde"] }
+getrandom = "0.4.4"
+argon2 = "0.6.0"
+chacha20poly1305 = { version = "0.11.0", features = ["alloc"] }
+iroh = "1.6.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros", "io-util"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+local-ip-address = "0.6.15"
+socket2 = { version = "0.6", features = ["all"] }
+thiserror = "2"
+tracing = "0.1"
+bytes = "1"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"

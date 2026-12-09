@@ -1,0 +1,7 @@
+[workspace]
+members = [
+    "crates/hereon-core",
+    "crates/hereon-node",
+    "crates/hereon-android",
+]
+resolver = "2"

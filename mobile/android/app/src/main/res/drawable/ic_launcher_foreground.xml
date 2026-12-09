@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 盾牌外框（嚴格落在 24..84 安全區內） -->
+    <path
+        android:fillColor="#FFFDF9"
+        android:pathData="M54,28 L76,36.5 L76,55.5 C76,68.5 66.2,78.4 54,82 C41.8,78.4 32,68.5 32,55.5 L32,36.5 Z" />
+    <!-- 暖橘色 H 節點核心徽章 -->
+    <path
+        android:fillColor="#D96B27"
+        android:pathData="M43,43 L48.5,43 L48.5,51.5 L59.5,51.5 L59.5,43 L65,43 L65,67 L59.5,67 L59.5,57 L48.5,57 L48.5,67 L43,67 Z" />
+    <!-- 頂部去中心化節點圓點 -->
+    <path
+        android:fillColor="#D96B27"
+        android:pathData="M54,34.5 A3,3 0 1,1 53.99,34.5 Z" />
+</vector>
