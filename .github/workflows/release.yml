@@ -14,15 +14,18 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bin_name: hereon-node.exe
-            artifact_name: hereon-node-windows-x86_64
+            artifact_name: release-windows-x86_64
+            release_file: Hereon-windows-x86_64.exe
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             bin_name: hereon-node
-            artifact_name: hereon-node-linux-x86_64
+            artifact_name: release-linux-x86_64
+            release_file: Hereon-linux-x86_64.tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
             bin_name: hereon-node
-            artifact_name: hereon-node-macos-arm64
+            artifact_name: release-macos-arm64
+            release_file: Hereon-macos-arm64.tar.gz
 
     runs-on: ${{ matrix.os }}
 
@@ -56,11 +59,22 @@ jobs:
       - name: 編譯可攜式單檔執行檔
         run: cargo build --release -p hereon-node --target ${{ matrix.target }}
 
+      - name: 整理發佈檔案
+        shell: bash
+        run: |
+          mkdir -p release-out
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            cp "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "release-out/${{ matrix.release_file }}"
+          else
+            chmod +x "target/${{ matrix.target }}/release/${{ matrix.bin_name }}"
+            tar -czf "release-out/${{ matrix.release_file }}" -C "target/${{ matrix.target }}/release" "${{ matrix.bin_name }}"
+          fi
+
       - name: 上傳可攜執行檔產物
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: target/${{ matrix.target }}/release/${{ matrix.bin_name }}
+          path: release-out/${{ matrix.release_file }}
 
   build-android-apk:
     runs-on: ubuntu-latest
@@ -79,19 +93,30 @@ jobs:
           npm ci
           npm run build
 
-      - name: 安裝 Java 17 與 Android SDK/NDK
+      - name: 安裝 Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: 安裝 Android NDK
-        uses: android-actions/setup-android@v3
-
-      - name: 透過 sdkmanager 安裝 NDK 與 Build-Tools 36
+      - name: 準備 Android SDK 36 與 NDK
+        shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "找不到 sdkmanager，目前 SDK_ROOT=$SDK_ROOT"
+            ls -la "$SDK_ROOT" || true
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: 設定 Rust Android 工具鏈與 cargo-ndk
         uses: dtolnay/rust-toolchain@stable
@@ -102,8 +127,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: 安裝 cargo-ndk 並編譯 libhereon_android.so (arm64-v8a)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
         run: |
           cargo install cargo-ndk --locked
           mkdir -p mobile/android/app/src/main/jniLibs
@@ -115,8 +138,55 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
+      - name: 整理 Android APK 發佈檔案
+        shell: bash
+        run: |
+          mkdir -p release-out
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk release-out/Hereon-android-arm64.apk
+
       - name: 上傳獨立手機 APK
         uses: actions/upload-artifact@v4
         with:
-          name: Hereon-android-arm64-apk
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          name: release-android-arm64
+          path: release-out/Hereon-android-arm64.apk
+
+  publish-release:
+    needs: [ build-desktop, build-android-apk ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下載所有平台建置產物
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: 產生 SHA-256 校驗碼清單
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+
+      - name: 發佈 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Hereon ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## Hereon ${{ github.ref_name }}｜完全無伺服器去中心化社群平台
+
+            > 免註冊雲端帳號・本機 SQLite 儲存・Ed25519 防竄改簽章・`iroh` 純點對點直連與中繼・白箱本機推薦演算法・多槽位忘記密碼救援
+
+            ### 直接下載與安裝方式
+
+            | 適用裝置 | 下載檔案 | 安裝／啟動說明 |
+            | --- | --- | --- |
+            | **Android 手機 (arm64)** | `Hereon-android-arm64.apk` | 下載後直接點擊安裝（若提示「未知的應用程式來源」，允許安裝即可；免開電腦獨立運行） |
+            | **Windows (x86_64)** | `Hereon-windows-x86_64.exe` | 免安裝單檔執行檔，雙擊執行後自動於瀏覽器開啟 `http://127.0.0.1:7700` |
+            | **macOS (Apple Silicon)** | `Hereon-macos-arm64.tar.gz` | 解壓縮後執行 `./hereon-node`（首次執行若遇系統安全提示，至「系統設定 → 隱私權與安全性」允許即可） |
+            | **Linux (x86_64)** | `Hereon-linux-x86_64.tar.gz` | 解壓縮後執行 `./hereon-node` |
+            | **檔案完整性驗證** | `SHA256SUMS.txt` | 可用於比對各平台安裝檔 SHA-256 雜湊值 |
+          files: release-assets/*

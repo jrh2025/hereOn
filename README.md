@@ -61,6 +61,20 @@ HereOn/
 
 ---
 
+## 直接下載安裝（GitHub Releases）
+
+一般使用者無需任何開發環境，可直接前往 [**GitHub Releases 最新發佈頁**](https://github.com/jrh2025/hereOn/releases/latest) 下載對應裝置的獨立安裝檔：
+
+| 適用裝置 | 檔案名稱 | 使用方式 |
+| --- | --- | --- |
+| **Android 手機 (arm64)** | `Hereon-android-arm64.apk` | 下載至手機點擊安裝即可獨立使用（完全免開電腦） |
+| **Windows (x86_64)** | `Hereon-windows-x86_64.exe` | 免安裝單一執行檔，雙擊啟動後自動開啟 `http://127.0.0.1:7700` |
+| **macOS (Apple Silicon)** | `Hereon-macos-arm64.tar.gz` | 解壓縮後執行 `./hereon-node` |
+| **Linux (x86_64)** | `Hereon-linux-x86_64.tar.gz` | 解壓縮後執行 `./hereon-node` |
+| **雜湊校驗清單** | `SHA256SUMS.txt` | 用於核對各下載檔案之 SHA-256 完整性 |
+
+---
+
 ## 快速建置與啟動
 
 ### 1. 建置前端 PWA 與後端單檔執行檔
@@ -91,7 +105,7 @@ cargo build --release -p hereon-node
 
 Hereon 以手機優先為核心設計，一般使用者無須電腦即可在 Android 手機獨立建站、與好友直連或體驗本機白箱推薦：
 
-1. 取得獨立安裝檔 `dist\Hereon-android-arm64.apk`（或從 GitHub Releases 下載 `Hereon-android-arm64-apk`）。
+1. 取得獨立安裝檔 `dist\Hereon-android-arm64.apk`（或從 [**GitHub Releases**](https://github.com/jrh2025/hereOn/releases/latest) 直接下載 `Hereon-android-arm64.apk`）。
 2. 傳送至 Android 手機點擊安裝（若系統提示「來自未知來源的應用程式」，授權允許該來源安裝即可）。
 3. 開啟桌面橘底白盾 **Hereon** 圖示，輸入想顯示的暱稱與私鑰保護密碼後即可立刻使用；前往「好友」頁即可透過「一鍵分享給好友」傳送名片或掃描對方的 QR Code。
 
