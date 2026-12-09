@@ -1,10 +1,20 @@
-# Hereon｜完全無伺服器去中心化社群平台
+# HereOn（在場）｜完全無伺服器去中心化社群平台
 
+> **裝置在場即同步・離場即不留痕跡**  
 > **Zero-Server ・ On-Device Whitebox Recommender ・ Local-First SQLite ・ Pure P2P (`iroh`) ・ 手機獨立 App ＆ 電腦通用**
 >
 > 開源專案位置：<https://github.com/jrh2025/hereOn>（歡迎同好 Star、Issue 回報與 PR 共同成長）
 
-Hereon 是一套拒絕集中式雲端壟斷、完全在裝置端運行的新世代點對點個人社群系統。每位使用者的裝置（電腦或 **Android 獨立手機 App**）本身即為獨立 P2P 節點，所有文字、超連結與影音資料皆留存於本機單一 SQLite 資料庫與媒體資料夾，並透過基於 Ed25519 公鑰撥號的 QUIC 點對點加密通道與好友及友圈公開探索即時互動。
+**HereOn（在場）** 是一套拒絕集中式雲端壟斷、完全在裝置端運行的新世代點對點個人社群系統。每位使用者的裝置（電腦或 **Android 獨立手機 App**）本身即為獨立 P2P 節點，所有文字、超連結與影音資料皆留存於本機單一 SQLite 資料庫與媒體資料夾，並透過基於 Ed25519 公鑰撥號的 QUIC 點對點加密通道與好友及友圈公開探索即時互動。
+
+---
+
+## 文件導覽
+
+* **使用手冊（新手／測試者必讀）**：[docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+* **軟體規格書（開發者／共同維護者）**：[docs/SPECIFICATION.md](docs/SPECIFICATION.md)
+* **架構規劃報告（演進決策總覽）**：[《Hereon》 完全無伺服器去中心化社群平台：架構規劃報告.md](%E3%80%8AHereon%E3%80%8B%20%E5%AE%8C%E5%85%A8%E7%84%A1%E4%BC%BA%E6%9C%8D%E5%99%A8%E5%8E%BB%E4%B8%AD%E5%BF%83%E5%8C%96%E7%A4%BE%E7%BE%A4%E5%B9%B3%E5%8F%B0%EF%BC%9A%E6%9E%B6%E6%A7%8B%E8%A6%8F%E5%8A%83%E5%A0%B1%E5%91%8A.md)
+* **推廣文案工具包與社群預判 QA**：[docs/PROMOTION_KIT.md](docs/PROMOTION_KIT.md)
 
 ---
 
@@ -103,11 +113,11 @@ cargo build --release -p hereon-node
 
 ### 3. 手機使用者安裝獨立 Android App（完全免電腦運行，推薦方式）
 
-Hereon 以手機優先為核心設計，一般使用者無須電腦即可在 Android 手機獨立建站、與好友直連或體驗本機白箱推薦：
+HereOn 以手機優先為核心設計，一般使用者無須電腦即可在 Android 手機獨立建站、與好友直連或體驗本機白箱推薦：
 
 1. 取得獨立安裝檔 `dist\Hereon-android-arm64.apk`（或從 [**GitHub Releases**](https://github.com/jrh2025/hereOn/releases/latest) 直接下載 `Hereon-android-arm64.apk`）。
 2. 傳送至 Android 手機點擊安裝（若系統提示「來自未知來源的應用程式」，授權允許該來源安裝即可）。
-3. 開啟桌面橘底白盾 **Hereon** 圖示，輸入想顯示的暱稱與私鑰保護密碼後即可立刻使用；前往「好友」頁即可透過「一鍵分享給好友」傳送名片或掃描對方的 QR Code。
+3. 開啟桌面橘底白盾 **HereOn** 圖示，輸入想顯示的暱稱與私鑰保護密碼後即可立刻使用；前往「好友」頁即可透過「一鍵分享給好友」傳送名片或掃描對方的 QR Code。
 
 #### 本機重新打包 APK（開發者／進階使用者）
 
@@ -123,9 +133,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1
 
 ## AI 助手操作介面（MCP / REST API / WebMCP / Deep Link）
 
-Hereon 內建完整的 AI 代理控制介面，讓外部 AI 助手可在使用者授權下幫忙讀動態、發文、互動、管理興趣與加好友：
+HereOn 內建完整的 AI 代理控制介面，讓外部 AI 助手可在使用者授權下幫忙讀動態、發文、互動、管理興趣與加好友：
 
-* **MCP (Model Context Protocol over HTTP JSON-RPC 2.0)**：`POST http://127.0.0.1:<port>/api/ai/mcp`（支援 `initialize`、`tools/list`、`tools/call`，可在 App「設定 → 讓 AI 助手幫你操作 Hereon」一鍵複製完整 MCP 設定與安全金鑰）。
+* **MCP (Model Context Protocol over HTTP JSON-RPC 2.0)**：`POST http://127.0.0.1:<port>/api/ai/mcp`（支援 `initialize`、`tools/list`、`tools/call`，可在 App「設定 → 讓 AI 助手幫你操作 HereOn」一鍵複製完整 MCP 設定與安全金鑰）。
 * **REST Tool API**：`GET /api/ai/tools`（工具清單 JSON Schema）、`POST /api/ai/call`（執行指定工具）、`GET /api/ai/config`（檢視設定與最近操作紀錄）。
 * **網頁與 Android Deep Link**：前端註冊 `window.HereonAI` 並支援瀏覽器 `navigator.modelContext` (WebMCP)；Android 支援 `hereon://add?ticket=...`（點擊邀請連結開啟加好友）與 `hereon://open?tab=feed|peers|search|settings`。
 

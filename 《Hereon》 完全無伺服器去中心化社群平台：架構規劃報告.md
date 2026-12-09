@@ -1,375 +1,169 @@
-# **《Hereon》 完全無伺服器去中心化社群平台：架構規劃報告**
+# **《HereOn（在場）》完全無伺服器去中心化社群平台：架構規劃報告**
 
-## **一、 專案願景與核心主張**
+> **版本狀態**：已對齊現行 `v0.1.0` 實作架構  
+> **專案原始碼**：<https://github.com/jrh2025/hereOn>（MIT License）  
+> **延伸閱讀**：[軟體規格書（docs/SPECIFICATION.md）](./docs/SPECIFICATION.md) ・ [使用手冊（docs/USER_GUIDE.md）](./docs/USER_GUIDE.md) ・ [推廣文案與社群 QA（docs/PROMOTION_KIT.md）](./docs/PROMOTION_KIT.md)
 
-本專案旨在建構一套能取代現有集中式社群媒體（如 Meta 旗下的 Facebook、Instagram）的新世代去中心化平台。針對傳統平台在資料壟斷與流量操縱上的結構性問題，本次修訂確立以下四大核心主張：
+---
 
-* **完全無伺服器（Zero-Server）**：徹底消除中心化與聯邦式節點伺服器，不依賴任何第三方託管機構負責儲存、轉發或審查內容。  
-* **擺脫黑箱演算法（Algorithm-Free / User-Controlled Feed）**：杜絕商業平台為了廣告收益與停留時間所設計的黑箱推薦機制，將「看什麼內容、以何種順序看」的決定權 100% 歸還給使用者。  
-* **絕對的資料主控權**：每位使用者的手機或電腦即為獨立節點，所有文字與影音資料皆留存於個人本機，以單一 **SQLite** 資料庫統一管理，離線即不可存取。  
-* **完整的多媒體社群體驗**：原生支援純文字貼文、外部超連結、相片與影片的發布與即時分享，兼顧隱私主權與日常互動的豐富度。
+## **一、 專案願景、命名哲學與核心主張**
 
-## **二、 破除黑箱演算法：透明可控的資訊流設計**
+### **1.1 命名哲學：「HereOn（在場）」**
 
-傳統商業社群（如 Meta 體系）的演算法核心目標在於「最大化廣告曝光與情緒互動」，這導致使用者經常面臨莫名其妙的推薦內容、真正想看的朋友貼文被隱藏、莫名遭降觸及率（Shadowban），或是被迫接收大量演算法餵養的陌生資訊。本架構從底層徹底移除雲端推薦引擎，改採**本機決定論（Local-First Feed）**：
+**HereOn** 取義自中文 **「在場」**，用來詮釋整套系統最核心的資料與互動哲學：**「裝置在場即同步、離場即不留痕跡」**。
 
-* **預設純時間軸排序（Strict Chronological Order）**：所有已授權好友的貼文嚴格依照發布時間由新到舊排列。沒有平台介入加權、沒有系統偷偷過濾，只要對方在線且發布貼文，就能確保完整送達。  
-* **使用者自訂分圈視角（Custom Circles）**：使用者可在本機端自行將好友歸類（例如「家人」、「摯友」、「專業同好」、「校園社群」），切換群組即可精準閱讀特定圈子的動態，完全不受外部演算法干擾。  
-* **透明的本機篩選與靜音規則**：若使用者想進一步整理版面，所有規則（如特定關鍵字置頂、暫時隱藏特定標籤、只看含圖片或影片的貼文）皆於本機 SQLite 透過明確的條件查詢執行，規則完全透明且可隨時一鍵關閉。  
-* **無跨站追蹤與行為側寫**：系統不收集使用者的停留秒數、滑動速度或點擊偏好，徹底終結「剛聊完某件事就跳出相關廣告」的監控體驗。
+在傳統集中式社群媒體（如 Facebook、Instagram、Threads 等）中，使用者的貼文、相片、人際關係與瀏覽行為會被長期集中保存在商業公司的雲端資料庫中，進而成為演算法操縱觸及率、情緒煽動與跨站廣告追蹤的燃料。**HereOn（在場）** 將每位使用者的手機或電腦本身視為獨立節點，只有在雙方裝置同時在線「在場」時直接透過端對端加密通道交換動態；當對方離線「離場」，在預設嚴格模式下，記憶體中的暫存動態即刻清空，不留平台副本。
 
-## **三、 技術路線與極簡連線決策**
+### **1.2 五大核心架構主張**
 
-針對分散式社群的工程權衡，本專案排除聯邦宇宙架構與複雜快取，定調為純點對點（Pure P2P）的極簡實作路線：
+1. **完全無伺服器（Zero-Server）**：沒有中央註冊伺服器、沒有雲端貼文資料庫，也不依賴第三方機構託管、轉賣或審查內容。
+2. **純時間軸 × 本機白箱推薦雙切換**：動態牆可在「最新動態（嚴格時間順序）」與「為你推薦（本機白箱演算法）」之間一鍵切換；所有推薦運算與學習訊號 **100% 留存於本機 SQLite**，絕不上傳雲端。
+3. **可控的離線清除與簽章刪文墓碑**：桌面端預設啟用 **嚴格即時模式**（好友離線即抹除 RAM 暫存）；手機端則為因應背景切換預設啟用 **本機閱讀快取**，兩端皆可隨時自由切換並一鍵清空快取，且收到作者發出的 **簽章刪文／刪留言墓碑** 時皆會同步抹除對應內容與媒體檔。
+4. **密碼學身分與無伺服器忘記密碼救援**：以 Ed25519 非對稱金鑰取代帳號密碼，本機私鑰以 Argon2id + XChaCha20-Poly1305 保護，並透過多槽位離線救援（24 碼緊急救援碼、安全提示問題、手機生物辨識與 `.hereon-backup` 加密備份）解決無伺服器環境下忘記密碼的問題。
+5. **手機獨立運行與電腦通用**：透過共用純 Rust 核心，提供 **Android 獨立原生 App（免開電腦即可運行）** 與 **Windows / macOS / Linux 單檔可攜執行檔（內嵌 PWA 與同區網 QR Code 手機配對）**。
 
-* **排除聯邦式開源框架（如 Friendica、Mastodon）**：這類基於 ActivityPub 協定的框架雖具備成熟社群生態，但本質仍是「多伺服器託管」，依然需要維護伺服器主機、承擔維運成本與節點管理者的審查風險，無法達成真正的無伺服器目標。  
-* **採納「離線即不可存取」的極簡連線哲學**：雖然曾評估透過朋友裝置進行點對點快取（P2P Caching）以解決離線讀取問題，但該機制會引入資料同步衝突、朋友端空間佔用與原文刪除後難以徹底銷毀的隱私漏洞。考量現代智慧型手機幾乎維持 24 小時開機與連網，直接採用「裝置在線即同步讀取、離線即中斷存取」的模型，能將分散式協調的工程複雜度降至最低，並確保資料主權不外流。
+---
 
-## **四、 本機資料架構定案：SQLite 資料庫與傳輸規格**
+## **二、 破除黑箱演算法：純時間軸與本機白箱推薦並存**
 
-將本機儲存層明確鎖定為 **SQLite**，是無伺服器架構中最具前瞻性與實用價值的工程決策：  
-**採用 SQLite 的核心優勢**
+傳統社群平台的核心矛盾，在於「平台演算法的商業目標（停留時間與廣告變現）」與「使用者的真實需求（看到在意的朋友、自己決定看什麼）」互相衝突。**HereOn（在場）** 並非單純退回原始的純文字時間流，而是將排序與過濾主控權完整移回裝置端：
 
-* **單一檔案與極致可攜性**：使用者的全部貼文紀錄、好友名錄與索引皆封裝於單一 .db 檔案中，零外部服務依賴，日後換機或備份只需加密複製這一個檔案即可完成。  
-* **內建高效全文檢索（FTS5）**：無需任何雲端搜尋伺服器，使用者可直接透過 SQLite 內建的 FTS5 模組，在毫秒內精準搜尋本機所有歷史貼文、超連結與備註。  
-* **跨平台與 ACID 交易保證**：無論未來開發目標是行動端原生 App（Android / iOS）、桌面端執行檔（Windows / macOS），或是瀏覽器端單檔應用（透過 SQLite WASM 結合本機檔案系統），皆能使用同一套標準 SQL 結構，並確保手機斷電或斷網時資料絕不損毀。  
-* **檔案分離儲存原則**：為避免大型相片與影片造成 .db 檔案過度膨脹與讀寫效能下降，SQLite 僅儲存貼文結構、檔案本機路徑與 SHA-256 校驗雜湊值，實際的多媒體二進位檔案則存放於本機專屬媒體資料夾。
+* **最新動態（純時間軸模式）**：所有已核准好友的貼文嚴格依照 `created_at` 由新到舊排序，沒有任何隱藏加權或流量降權，只要對方在線同步，內容就能完整呈現。
+* **為你推薦（本機白箱演算法）**：
+  * **透明公式與理由揭露**：依時間新鮮度、關鍵字／話題標籤匹配、媒體類型偏好、好友互動親密度與明確「減少推薦」懲罰在本機即時算分，並在每則貼文公開列出推薦理由（例如「符合自訂興趣『攝影』」、「常互動好友」、「好友圈公開探索」）。
+  * **推薦調音台**：使用者可直接增減自訂興趣關鍵字、選擇內容偏好（均衡／影音優先／相片優先／純文字）、拖曳調整四維權重拉桿，並隨時檢視或一鍵清空本機學習紀錄。
+  * **繁體中文 N-gram 與英文關鍵字萃取**：本機針對貼文內文、標籤與連結標題進行 2～3 字繁中滑動詞元切分與英文詞彙萃取，去除內建停用字後存入本機 `user_interests` 表。
+* **使用者自訂分圈（Custom Circles）與透明篩選規則**：支援一位好友歸屬多個分圈（例如「家人」、「摯友」、「同好」），並可建立本機過濾規則（關鍵字靜音、關鍵字置頂、只看含媒體貼文）。被規則隱藏的貼文數量會透過 `filtered_out_count` 誠實告知使用者，並支援一鍵暫時停用規則。
+* **無跨站追蹤**：系統不收集任何外部行為側寫，也不會將停留時間或點擊訊號傳送給任何好友或遠端節點。
 
-**本機 SQLite 核心資料表結構草案**
+---
 
-```sql
--- 1. 本機使用者身分表（無帳號密碼，採非對稱金鑰）
-CREATE TABLE local_identity (
-    pubkey TEXT PRIMARY KEY,          -- Ed25519 公開金鑰（全球唯一身分識別）
-    privkey_encrypted TEXT NOT NULL,  -- 經本機密碼或生物辨識加密儲存的私鑰
-    display_name TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
-);
+## **三、 技術路線與架構演進決策**
 
--- 2. 好友白名單與自訂分圈表（取代演算法控制可見範圍）
-CREATE TABLE peers (
-    peer_pubkey TEXT PRIMARY KEY,
-    alias TEXT NOT NULL,              -- 自訂暱稱
-    circle_tag TEXT DEFAULT '預設',   -- 自訂分圈（如：親友、同好）
-    is_allowed INTEGER DEFAULT 1,     -- 1: 允許連線瀏覽，0: 封鎖或靜音
-    last_connected_at INTEGER
-);
+在從早期概念草案演進至現行 `v0.1.0` 實作的過程中，專案確立了以下三項關鍵技術路線決策：
 
--- 3. 貼文主表（支援純文字與超連結，純時間軸排序依據）
-CREATE TABLE posts (
-    post_id TEXT PRIMARY KEY,         -- UUID 或內容雜湊值
-    author_pubkey TEXT NOT NULL,      -- 發文者公鑰
-    content_text TEXT,                -- 純文字內容
-    links_json TEXT,                  -- JSON 陣列儲存外部超連結與標題
-    created_at INTEGER NOT NULL,      -- Unix Timestamp（純時間軸排序主鍵）
-    signature TEXT NOT NULL           -- 作者私鑰數位簽章（供接收端防偽驗證）
-);
+### **3.1 排除聯邦式伺服器架構（ActivityPub）**
 
--- 4. 多媒體索引表（相片、影片與本機路徑關聯）
-CREATE TABLE media_assets (
-    media_id TEXT PRIMARY KEY,
-    post_id TEXT NOT NULL,
-    media_type TEXT NOT NULL,         -- 'image' 或 'video'
-    mime_type TEXT NOT NULL,
-    local_path TEXT NOT NULL,         -- 本機檔案相對路徑
-    file_hash TEXT NOT NULL,          -- SHA-256 校驗碼，確保點對點傳輸無損
-    size_bytes INTEGER NOT NULL,
-    FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE
-);
+Mastodon、Friendica 等基於 ActivityPub 的聯邦式框架雖能分散風險，但本質仍屬於「多伺服器託管」：依然需要租用主機、承擔維運與儲存費用，且一般使用者仍受限於所屬實例管理員的審查與關站風險。HereOn 選擇 **Pure P2P（純點對點）**，讓終端裝置直接成為節點。
 
--- 5. 本機高速全文檢索虛擬表（純本機搜尋，零伺服器參與）
-CREATE VIRTUAL TABLE posts_fts USING fts5(
-    post_id UNINDEXED,
-    content_text,
-    links_json
-);
+### **3.2 從早期原型選項演進至現行定案技術棧**
 
--- 建立時間軸查詢索引，確保純時間排序極速載入
-CREATE INDEX idx_posts_timeline ON posts(created_at DESC);
+| 技術層面 | 早期規劃草案評估方向 | 現行 `v0.1.0` 定案架構與考量原因 |
+| :--- | :--- | :--- |
+| **點對點傳輸層** | WebRTC DataChannel 搭配去中心化尋址 | 定案採用 **`iroh 1.6.0`（QUIC + TLS 1.3）**：直接以 32-byte Ed25519 公鑰取代 IP 撥號，原生支援行動裝置在 Wi-Fi 與 4G/5G 間切換、UDP 打洞及無狀態加密中繼回退，大幅降低跨網連線失敗率 |
+| **桌面端與跨平台介面** | 純 Rust 即時模式 GUI（桌面視窗框架） | 定案採用 **`hereon-node`（Axum + SSE + `rust-embed`）內嵌 React 19 PWA**：一套響應式網頁介面同時服務桌面瀏覽器、同區網手機 PWA 配對，以及 Android WebView 獨立 App，大幅減少雙端 UI 維護成本 |
+| **行動端離線體驗** | 嚴格套用「離線即不可存取」 | **桌面／行動分流預設**：桌面端維持預設 `strict_ephemeral_mode = true`；Android 端考量使用者頻繁切換 App 與系統省電策略，首次啟動透過 `ensure_mobile_defaults()` 預設開啟 `cache_peer_posts = true`，並完整保留簽章刪文墓碑與一鍵清除機制 |
+
+---
+
+## **四、 Rust 技術棧選型與 Cargo Workspace 系統架構**
+
+### **4.1 採用 Rust 作為核心引擎的工程優勢**
+
+* **低功耗背景常駐**：無垃圾回收（GC）停頓，記憶體與 CPU 佔用極低，適合桌面與手機前景服務長期維持 QUIC 連線。
+* **單檔靜態可攜交付**：結合 `rusqlite`（`bundled` 特性）與 `rust-embed`，將 SQLite 引擎、P2P 網路堆疊與編譯後的前端 PWA 資產打包進單一可執行檔，使用者無須安裝任何資料庫或執行環境。
+* **記憶體安全與核心跨平台複用**：所有網路封包解析、數位簽章與資料庫讀寫皆封裝於純 Rust 的 `hereon-core`，再透過 `hereon-node` 同時驅動桌面執行檔與 `hereon-android`（JNI / 預留 iOS C-ABI）。
+
+### **4.2 核心依賴版本一覽（對齊現行 `Cargo.toml` 與 `web/package.json`）**
+
+* **本機資料庫**：`rusqlite 0.43.0`（`bundled` 靜態編譯 SQLite、WAL、FTS5 `trigram`）
+* **密碼學與安全保護**：`ed25519-dalek 3.0.0`、`getrandom 0.4.4`、`argon2 0.6.0`、`chacha20poly1305 0.11.0`（XChaCha20-Poly1305）、`sha2 0.10`
+* **點對點與區網探索**：`iroh 1.6.0`、`socket2 0.6`、`local-ip-address 0.6.15`
+* **本機 HTTP/SSE 伺服器與包裝**：`axum 0.8.9`、`tokio 1.54.1`、`tower-http 0.6`、`rust-embed 8.14.0`、`qrcode 0.15.0`、`zip 9.9.0`
+* **行動端 FFI 與原生殼層**：`jni 0.22.4`（Rust `hereon-android`）+ Kotlin / Android SDK 36 / NDK 27（`arm64-v8a`，API 24+）
+* **響應式 PWA 前端**：React `19.1.0` + TypeScript `5.8` + Vite `6.3` + Tailwind CSS `4.1` + `lucide-react` + `jsqr`
+
+### **4.3 現行系統分層與 Cargo Workspace 目錄結構**
+
+```mermaid
+flowchart TD
+    Web["web (React 19 + TypeScript + Tailwind PWA)"]
+    Android["mobile/android (Kotlin 前景服務 + WebView + 生物辨識)"]
+    Bridge["crates/hereon-android (JNI + 通用 C-ABI 橋接)"]
+    Node["crates/hereon-node (Axum HTTP/SSE + rust-embed + AI MCP)"]
+    Core["crates/hereon-core (SQLite/FTS5 + Ed25519 + iroh P2P + 白箱推薦)"]
+
+    Web -->|"REST API / SSE (/api/*)"| Node
+    Android -->|"JNI startNode / stopNode / notifyNetworkChanged"| Bridge
+    Android -->|"WebView 載入 http://127.0.0.1:port"| Node
+    Bridge -->|"啟動嵌入式節點"| Node
+    Node -->|"呼叫核心引擎"| Core
 ```
 
-**點對點傳輸封包規格（JSON）**  
-當兩台已授權的裝置透過區域網路（Wi-Fi Direct / 藍牙）或跨網點對點通道（WebRTC DataChannel）建立連線時，雙方會將上述 SQLite 紀錄序列化為標準 JSON 封包並附上 signature 數位簽章進行交換，接收端驗證簽章無誤後，即時呈現於純時間軸介面上。
-
-## **五、 後續實作推進路徑**
-
-為確保概念能穩健落地，建議分三階段建構最小可行性原型（MVP）：
-
-1. **第一階段：本機 SQLite 核心與純時間軸介面**  
-2. 實作本機 .db 初始化、Ed25519 公私鑰簽章模組、多媒體本機讀寫，以及具備「純時間軸排序」、「分圈切換」與「FTS5 關鍵字搜尋」的無演算法瀏覽介面。  
-3. **第二階段：點對點連線與即時同步驗證**  
-4. 在兩台測試裝置之間建立無伺服器點對點傳輸通道（如 WebRTC 搭配去中心化尋址，或近距離區域網路直連），驗證「在線即時拉取貼文與圖影、離線自動中斷」的運作邏輯與 SHA-256 檔案完整性檢查。  
-5. **第三階段：權限控管與離線備份工具**  
-6. 完成基於公鑰交換（例如掃描 QR Code 加入好友）的白名單授權流程，並內建一鍵匯出加密 .db 與媒體資料夾的個人資產備份機制。
-
-選擇 **Rust** 作為本專案的首選開發語言，與「完全無伺服器、本機 SQLite 儲存、擺脫黑箱演算法」的架構願景高度契合。以下為基於 Rust 生態系重構的技術選型、專案分層架構與第一階段核心程式碼藍圖。
-
-## **一、 採用 Rust 作為核心技術棧的戰略優勢**
-
-* **極低系統負荷與長期常駐優勢**：本系統採「裝置在線即同步、離線即中斷」模型，要求應用程式具備極低的記憶體與電力消耗。Rust 無垃圾回收（GC）停頓與零成本抽象的特性，非常適合在背景 24 小時穩定維持點對點連線。  
-* **零外部依賴的單一可攜執行檔**：透過靜態連結機制，可將應用程式邏輯、使用者介面與 SQLite 引擎打包為單一執行檔，無需在終端裝置預先安裝執行環境或資料庫服務；搭配 GitHub Actions 雲端自動化編譯流程，即可直接產出免安裝的 Windows 可攜式 .exe 進行實機測試。  
-* **核心邏輯跨平台複用**：將 SQLite 讀寫、Ed25519 數位簽章與點對點傳輸封裝為獨立的純 Rust 核心函式庫（Core Crate），未來擴展至 Android 或 iOS 原生手機端時，可直接透過 FFI 綁定複用同一套底層邏輯，大幅降低維護成本。  
-* **記憶體安全與加密可靠度**：去中心化節點直接面對網路封包解析與私鑰管理，Rust 的所有權機制能在編譯階段消弭緩衝區溢位與資料競爭等高風險漏洞。
-
-## **二、 Rust 核心生態與套件選型**
-
-針對本機資料層、密碼學驗證、點對點通訊與操作介面，以下選定目前最成熟且維護活躍的 Rust 套件組合：
-
-* **本機資料庫層：**rusqlite**（0.43.0，啟用** bundled **特性）**  
-  * 啟用 bundled 特性後，編譯器會直接將最新版 SQLite 原始碼靜態編譯進執行檔，徹底避免使用者電腦或手機缺少 sqlite3.dll 等系統函式庫的問題。  
-  * 原生支援交易安全、WAL 並行讀寫模式與 FTS5 全文檢索；若後續希望對本機 .db 檔案整庫加密，亦可直接切換為內建的 bundled-sqlcipher 特性。  
-* **身分認證與數位簽章：**ed25519-dalek**（2.x 或 3.0.0）**  
-  * 純 Rust 實作符合 RFC 8032 標準的 Ed25519 演算法（32 位元組公私鑰、64 位元組簽章），提供 SigningKey 與 VerifyingKey 強型別介面。  
-  * 內建常數時間運算以防範側信道攻擊，且預設啟用 zeroize 機制，當私鑰物件離開作用域時會自動清除記憶體痕跡；新專案若欲與新版 iroh 依賴對齊，可直接採用 3.0.0（搭配 getrandom），或先以廣泛相容 rand 0.8 的 2.x 版本快速驗證。  
-* **點對點網路傳輸層（第二階段主力）：首推** iroh**（1.6.0），備選** libp2p**（0.57.1）**  
-  * iroh 1.x 系列已具備通訊協定與 API 穩定性承諾，其核心設計是「以 32 位元組 Ed25519 公鑰取代 IP 位址進行撥號」，即使裝置在 Wi-Fi 與 5G 網路間切換或變更 NAT 環境，仍能自動維持連線。  
-  * 底層基於 QUIC 與 TLS 1.3 提供原生端到端加密與雙向身分驗證；區網內直接點對點通訊，跨網時自動執行 UDP 打洞（NAT Traversal），僅在嚴格防火牆阻擋時回退至無狀態公開中繼節點轉發密文封包（中繼節點無法解密且不儲存資料）。  
-  * 生態內建 iroh-blobs（基於 BLAKE3 內容尋址的大檔案傳輸，適合相片與影片分享）與 iroh-gossip（低耗能發布訂閱機制，適合手機端運作），極度契合無伺服器社群需求。  
-  * 若未來追求完全不經任何中繼輔助的傳統分散式雜湊表（DHT）架構，則可評估老牌模組化點對點網路庫 libp2p（0.57.1）。  
-* **桌面端原型介面層：**eframe **/** egui**（0.36.2）搭配** rfd  
-  * eframe 為純 Rust 打造的即時模式（Immediate Mode）跨平台 GUI 框架，不依賴龐大的瀏覽器執行環境，能同時編譯至 Windows、macOS、Linux、Android 與 WebAssembly（需注意 0.36 系列要求 Rust 1.95 以上與 edition \= "2024"）。  
-  * 程式碼與介面狀態完全同步、心智負擔低，可輕鬆實作亮色日光主題、字體即時縮放、可收合側邊欄與純時間軸貼文串流，並搭配 rfd 呼叫系統原生檔案對話框以選取本機相片與影片。
-
-## **三、 Cargo Workspace 模組化專案結構**
-
-為確保桌面原型能平滑演進至手機端與第二階段 P2P 連線，建議一開始即採用 Rust Cargo Workspace 將「核心引擎」與「介面層」徹底解耦：
-
-```
-p2p-social-rust/
-├── Cargo.toml                  # Workspace 總設定（統一管理依賴版本）
-├── .github/
-│   └── workflows/
-│       └── build-windows.yml   # GitHub Actions 雲端自動編譯 Windows 可攜式 .exe
+```text
+HereOn/
+├── Cargo.toml                        # Workspace 設定（hereon-core, hereon-node, hereon-android）
+├── .github/workflows/release.yml     # 跨平台執行檔與 Android APK 自動建置與發佈
 ├── crates/
-│   ├── social-core/            # 【純 Rust 核心庫】零介面依賴，未來可直接給手機端 FFI 呼叫
-│   │   ├── Cargo.toml
-│   │   └── src/
-│   │       ├── lib.rs
-│   │       ├── crypto.rs       # Ed25519 公私鑰生成、貼文簽章與防偽驗證
-│   │       ├── db.rs           # SQLite 初始化、WAL 設定、純時間軸查詢與 FTS5 全文檢索
-│   │       ├── models.rs       # Post、Peer、MediaAsset 標準資料結構與 JSON 序列化
-│   │       └── p2p.rs          # （第二階段預留）iroh Endpoint 與 iroh-blobs 同步介面
-│   └── social-desktop/         # 【桌面端可攜程式】eframe / egui 亮色介面
-│       ├── Cargo.toml
-│       └── src/
-│           └── main.rs         # 無演算法時間軸、分圈切換、發文器、搜尋列與媒體預覽
-└── data/                       # 執行期自動生成（單檔 social.db + media/ 多媒體資料夾）
+│   ├── hereon-core/src/              # 純 Rust 核心引擎（零 UI 依賴）
+│   │   ├── models.rs                 # 資料模型、PeerTicket、關係狀態、ProfileDetails 遮罩
+│   │   ├── crypto.rs                 # Ed25519 簽章/驗簽、Argon2id + XChaCha20-Poly1305、救援碼與備份加解密
+│   │   ├── db.rs                     # LocalStore（20 張 SQLite 表、FTS5、媒體分離、.hereon-backup）
+│   │   ├── feed.rs                   # EphemeralStore 記憶體生命週期、純時間軸與多條件搜尋
+│   │   ├── recommender.rs            # 本機白箱推薦引擎與繁中關鍵字萃取
+│   │   ├── p2p.rs                    # iroh 1.6.0 QUIC 節點、雙向邀請、二跳探索、私訊與墓碑同步
+│   │   ├── discovery.rs              # UDP 47790 Multicast/Broadcast 區網自動探索
+│   │   └── error.rs                  # 統一錯誤型別 HereonError
+│   ├── hereon-node/src/              # 本機節點伺服器與單檔執行檔
+│   │   ├── lib.rs                    # NodeConfig、RunningNodeHandle、start_embedded_node
+│   │   ├── api.rs                    # HTTP REST、Range 串流、SSE 事件、區網配對驗證中介層
+│   │   ├── ai_mcp.rs                 # 本機 MCP JSON-RPC 2.0、REST Tool API 與透明日誌
+│   │   ├── assets.rs                 # rust-embed 內嵌 web/dist
+│   │   └── main.rs                   # 桌面端 CLI 入口
+│   └── hereon-android/src/lib.rs     # Android JNI 入口與預留 iOS 通用 C-ABI
+├── mobile/android/                   # Android Kotlin App（MainActivity + HereonNodeService + HereonNative）
+├── web/src/                          # React PWA 前端（含 aiBridge.ts、mobileBridge.ts 與各功能元件）
+├── docs/                             # 軟體規格書、使用手冊與推廣工具包
+└── scripts/                          # demo-two-nodes.ps1（雙節點實測）、build-android.ps1（APK 打包）
 ```
 
-## **四、 第一階段核心原型程式碼藍圖**
+---
 
-以下呈現第一階段最核心的 social-core 實作骨架，涵蓋零依賴 Cargo.toml 依賴定義、Ed25519 數位簽章防偽機制，以及透過 SQLite 實作「嚴格時間軸排序、分圈篩選、零黑箱演算法」的資料存取層。  
-**核心模組** crates/social-core/Cargo.toml **範例**
+## **五、 本機資料架構、密碼學與 P2P 傳輸設計**
 
-```
-[package]
-name = "social-core"
-version = "0.1.0"
-edition = "2024"
+### **5.1 單檔 SQLite 資料庫與分離式多媒體儲存**
 
-[dependencies]
-rusqlite = { version = "0.43.0", features = ["bundled"] }
-ed25519-dalek = { version = "2", features = ["rand_core"] }
-rand = "0.8"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-sha2 = "0.10"
-hex = "0.4"
-chrono = "0.4"
-uuid = { version = "1", features = ["v4"] }
-```
+本機持久化資料統一存放於資料目錄（桌面端預設 `./data`，Android 為 `filesDir/hereon_data`），包含單檔資料庫 `hereon.db`（啟用 `WAL`、`foreign_keys = ON` 與 `busy_timeout = 5000`）以及分離存放大型二進位檔案的 `media/` 與 `peer_cache/` 目錄。資料庫內建 **20 張表**（含 FTS5 虛擬表），完整涵蓋以下領域（詳細欄位定義請見 [docs/SPECIFICATION.md](./docs/SPECIFICATION.md)）：
 
-*(註：上述* ed25519-dalek *2.x 與* rand 0.8 *組合便於第一階段快速驗證；進入第二階段引入* iroh 1.6 *時，可統一升級至* ed25519-dalek 3.0 *並改用* getrandom *以與* iroh *內部金鑰型別完全對齊。)*  
-**核心引擎** crates/social-core/src/lib.rs **骨架範例**
+* **身分與設定**：`local_identity`（單列身分與多槽位密碼密文）、`app_settings`。
+* **社交關係與分圈**：`circles`、`peers`（支援 `accepted` / `outgoing_pending` / `incoming_pending` / `blocked` 四種狀態）、`peer_circles`。
+* **貼文、富媒體與墓碑**：`posts`、`media_assets`、`comments`、`comment_media_assets`、`reactions`、`tombstones`、`comment_tombstones`、`post_reach`（僅作者統計已驗簽之觸及回執）。
+* **檢索、篩選與推薦**：`posts_fts`（FTS5 `tokenize = 'trigram'` 搭配 AI/AD/AU 觸發器）、`filter_rules`、`user_interests`、`interaction_events`。
+* **端對端私訊與個人主頁圖**：`direct_messages`、`dm_media_assets`、`profile_media_assets`。
 
-```rust
-use chrono::Utc;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use rand::rngs::OsRng;
-use rusqlite::{params, Connection, Result};
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
+此外，單檔加密備份 `.hereon-backup` 採 `HEREONBK01`（10 bytes 標頭）+ `salt`（16 bytes）+ `nonce`（24 bytes）+ `XChaCha20-Poly1305` 加密之 ZIP 快照封裝，還原時進行 Zip Slip 路徑檢查。
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LinkItem {
-    pub url: String,
-    pub title: String,
-}
+### **5.2 密碼學防偽（Domain Separation）與無伺服器救援**
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MediaAsset {
-    pub media_id: String,
-    pub media_type: String, // "image" 或 "video"
-    pub local_path: String,
-    pub file_hash: String,  // SHA-256 校驗碼
-}
+* **Domain Separation 簽章**：所有跨節點交換資料皆採規範 JSON 序列化並附帶明確領域前綴進行 Ed25519 簽章／驗簽，包含 `hereon.post.v3`（含 `updated_at` 支援編輯防竄改與媒體 SHA-256 摘要，向下相容 `v2` / `v1`）、`hereon.tombstone.v1`、`hereon.comment.v2`、`hereon.comment_tombstone.v1`、`hereon.reaction.v1`、`hereon.view_receipt.v1`、`hereon.friend_request.v1`、`hereon.friend_accept.v1`、`hereon.lan_beacon.v1` 與 `hereon.dm.v1`。
+* **「關於我」欄位遮罩**：`ProfileDetails::sanitized_for_friends()` 確保未勾選公開的個人欄位在離開本機前即被清空。
+* **無伺服器多槽位救援**：同一份 32-byte 私鑰種子除了以主密碼加密外，亦可同時透過 **24 碼緊急救援碼（`HRN1-...`）** 與 **安全提示問題答案** 各自經 Argon2id + XChaCha20-Poly1305 加密儲存；救援端點設有連續 5 次失敗冷卻 30 秒的 HTTP 429 防暴力節流機制，Android 另支援 Keystore + `BiometricPrompt` 生物辨識重設。
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Post {
-    pub post_id: String,
-    pub author_pubkey: String,
-    pub content_text: String,
-    pub links: Vec<LinkItem>,
-    pub created_at: i64,
-    pub signature: String,
-}
+### **5.3 `iroh` P2P 協定與區網自動探索**
 
-pub struct LocalStore {
-    conn: Connection,
-}
+* **QUIC 傳輸與票券**：使用自訂 ALPN `b"hereon/sync/1"` 與 `hereon1:<base64url>` 名片票券；預設 `presets::N0` 自動執行區網直連與跨網 UDP 打洞，並在嚴格防火牆下回退至無狀態加密中繼（亦可透過 `--direct-only` 或設定頁面切換為 `presets::Minimal` 完全停用中繼）。
+* **連線生命週期與協定封包**：背景任務每 `4 秒` 巡檢重連與自動補送離線佇列中的好友邀請；`WireMessage` 定義完整的握手、增量同步、即時推播（貼文／留言／表情／墓碑／觸及回執／私訊／已讀回報）、二跳公開貼文轉推（上限 100 則）、跨網「可能認識的人」交換與按需二進位媒體傳輸（單筆媒體上限 `256 MiB`，強制核對 SHA-256）。
+* **零伺服器區網探索**：透過 UDP Port `47790`（IPv4 Multicast `239.255.77.90` + 子網／全域廣播）每 `3 秒` 廣播簽章 `LanBeacon`（TTL `30 秒`），讓同 Wi-Fi 的使用者在「附近在線的人」免複製邀請碼直接互相發現並補強直連 IP。
 
-impl LocalStore {
-    /// 開啟或建立本機單一 SQLite 檔案，並啟用 WAL 與 FTS5 全文檢索
-    pub fn open(db_path: &str) -> Result<Self> {
-        let conn = Connection::open(db_path)?;
-        conn.execute_batch(
-            "
-            PRAGMA journal_mode = WAL;
-            PRAGMA foreign_keys = ON;
+---
 
-            CREATE TABLE IF NOT EXISTS peers (
-                peer_pubkey TEXT PRIMARY KEY,
-                alias TEXT NOT NULL,
-                circle_tag TEXT NOT NULL DEFAULT '預設',
-                is_allowed INTEGER NOT NULL DEFAULT 1
-            );
+## **六、 跨平台交付與生態擴充介面**
 
-            CREATE TABLE IF NOT EXISTS posts (
-                post_id TEXT PRIMARY KEY,
-                author_pubkey TEXT NOT NULL,
-                content_text TEXT NOT NULL,
-                links_json TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                signature TEXT NOT NULL
-            );
+1. **桌面單檔與區網手機 PWA 配對**：`hereon-node` 預設監聽 `0.0.0.0:7700`（可透過 `--host 127.0.0.1` 限制僅本機），設定頁產出帶有時效性 `pair_token` 的區網配對 QR Code，同 Wi-Fi 手機掃碼後可透過 `HttpOnly` Cookie 授權連線並加入主畫面作為 PWA 操作，亦可隨時輪換金鑰。
+2. **Android 獨立 App**：透過 `HereonNodeService`（`FOREGROUND_SERVICE_TYPE_DATA_SYNC`）取得 `MulticastLock` 與 `WIFI_MODE_FULL_LOW_LATENCY` 低延遲鎖保活，監聽 `ConnectivityManager.NetworkCallback` 在網路切換時立即喚醒重連，並訂閱本機 `/api/events` SSE 事件轉為 Android 原生通知。
+3. **本機 AI 代理操作介面（選用且可稽核）**：提供標準 MCP JSON-RPC 2.0（`POST /api/ai/mcp`）、REST Tool API（`/api/ai/tools`、`/api/ai/call`）、前端 `window.HereonAI` / WebMCP 與 Android Deep Link（`hereon://add`、`hereon://open`），共開放 11 項操作工具，受使用者開關、獨立安全金鑰與最近 30 筆 `AiActionLog` 透明紀錄保護。
+4. **CI/CD 自動化發佈**：GitHub Actions（`.github/workflows/release.yml`）在推送與打上 `v*` Tag 時自動執行測試並產出 `Hereon-windows-x86_64.exe`、`Hereon-linux-x86_64.tar.gz`、`Hereon-macos-arm64.tar.gz`、`Hereon-android-arm64.apk` 與 `SHA256SUMS.txt`。
 
-            CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(
-                post_id UNINDEXED,
-                content_text,
-                links_json
-            );
+---
 
-            CREATE INDEX IF NOT EXISTS idx_posts_timeline
-            ON posts(created_at DESC);
-            ",
-        )?;
-        Ok(Self { conn })
-    }
+## **七、 現階段成果（`v0.1.0`）與後續演進路線**
 
-    /// 產生一組全新的 Ed25519 去中心化身分金鑰
-    pub fn generate_identity() -> (SigningKey, VerifyingKey) {
-        let mut csprng = OsRng;
-        let signing_key = SigningKey::generate(&mut csprng);
-        let verifying_key = signing_key.verifying_key();
-        (signing_key, verifying_key)
-    }
+截至 `v0.1.0`，最初規劃的三階段原型（本機 SQLite 核心與純時間軸介面、`iroh` 雙機 P2P 直連與離線驗證、QR Code 交換與加密備份）已全數落地，並進一步完成了手機獨立 App、白箱推薦調音台、一對一私訊、二跳公開探索與無伺服器忘記密碼救援。
 
-    /// 簽署並寫入本機貼文（無任何雲端審查或伺服器經手）
-    pub fn create_signed_post(
-        &self,
-        signing_key: &SigningKey,
-        content_text: &str,
-        links: Vec<LinkItem>,
-    ) -> Result<Post> {
-        let post_id = Uuid::new_v4().to_string();
-        let author_pubkey = hex::encode(signing_key.verifying_key().to_bytes());
-        let created_at = Utc::now().timestamp();
-        let links_json = serde_json::to_string(&links).unwrap_or_else(|_| "[]".to_string());
+為了讓有志一同維護與發展 HereOn 的開發者能直接接力，後續主要演進方向如下：
 
-        // 針對不可竄改的核心欄位產生簽章載荷
-        let payload = format!("{post_id}|{author_pubkey}|{created_at}|{content_text}|{links_json}");
-        let signature_bytes = signing_key.sign(payload.as_bytes());
-        let signature = hex::encode(signature_bytes.to_bytes());
-
-        self.conn.execute(
-            "INSERT INTO posts (post_id, author_pubkey, content_text, links_json, created_at, signature)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![post_id, author_pubkey, content_text, links_json, created_at, signature],
-        )?;
-
-        self.conn.execute(
-            "INSERT INTO posts_fts (post_id, content_text, links_json) VALUES (?1, ?2, ?3)",
-            params![post_id, content_text, links_json],
-        )?;
-
-        Ok(Post {
-            post_id,
-            author_pubkey,
-            content_text: content_text.to_string(),
-            links,
-            created_at,
-            signature,
-        })
-    }
-
-    /// 驗證從好友裝置同步而來的貼文簽章是否真實且未被竄改
-    pub fn verify_post(post: &Post) -> bool {
-        let Ok(pk_vec) = hex::decode(&post.author_pubkey) else { return false };
-        let Ok(sig_vec) = hex::decode(&post.signature) else { return false };
-        let Ok(pk_arr): std::result::Result<[u8; 32], _> = pk_vec.try_into() else { return false };
-        let Ok(sig_arr): std::result::Result<[u8; 64], _> = sig_vec.try_into() else { return false };
-
-        let Ok(verifying_key) = VerifyingKey::from_bytes(&pk_arr) else { return false };
-        let signature = Signature::from_bytes(&sig_arr);
-        let links_json = serde_json::to_string(&post.links).unwrap_or_else(|_| "[]".to_string());
-        let payload = format!(
-            "{}|{}|{}|{}|{}",
-            post.post_id, post.author_pubkey, post.created_at, post.content_text, links_json
-        );
-
-        verifying_key.verify(payload.as_bytes(), &signature).is_ok()
-    }
-
-    /// 純時間軸查詢（嚴格由新到舊排序，可依自訂分圈篩選，完全排除黑箱演算法）
-    pub fn fetch_chronological_feed(&self, circle_filter: Option<&str>, limit: i64) -> Result<Vec<Post>> {
-        let (sql, param_circle) = match circle_filter {
-            Some(circle) if circle != "全部" => (
-                "SELECT p.post_id, p.author_pubkey, p.content_text, p.links_json, p.created_at, p.signature
-                 FROM posts p
-                 LEFT JOIN peers f ON p.author_pubkey = f.peer_pubkey
-                 WHERE f.circle_tag = ?1 AND f.is_allowed = 1
-                 ORDER BY p.created_at DESC
-                 LIMIT ?2",
-                Some(circle.to_string()),
-            ),
-            _ => (
-                "SELECT post_id, author_pubkey, content_text, links_json, created_at, signature
-                 FROM posts
-                 ORDER BY created_at DESC
-                 LIMIT ?1",
-                None,
-            ),
-        };
-
-        let mut stmt = self.conn.prepare(sql)?;
-        let rows = if let Some(circle) = param_circle {
-            stmt.query_map(params![circle, limit], Self::map_row)?
-                .collect::<Result<Vec<_>>>()?
-        } else {
-            stmt.query_map(params![limit], Self::map_row)?
-                .collect::<Result<Vec<_>>>()?
-        };
-
-        Ok(rows)
-    }
-
-    fn map_row(row: &rusqlite::Row<'_>) -> Result<Post> {
-        let links_str: String = row.get(3)?;
-        let links: Vec<LinkItem> = serde_json::from_str(&links_str).unwrap_or_default();
-        Ok(Post {
-            post_id: row.get(0)?,
-            author_pubkey: row.get(1)?,
-            content_text: row.get(2)?,
-            links,
-            created_at: row.get(4)?,
-            signature: row.get(5)?,
-        })
-    }
-}
-```
-
-## **五、 階段性交付規劃**
-
-1. **第一階段（本機單機可執行原型）**：完成上述 social-core 搭配 eframe 桌面端介面（包含本機公私鑰身分卡片、文字／超連結／圖片／影片路徑發文、純時間軸瀏覽、好友自訂分圈切換、FTS5 本機關鍵字搜尋，以及亮色日光主題與字體縮放控制），並附上 GitHub Actions 腳本自動產出免安裝 .exe。  
-2. **第二階段（**iroh **點對點直連實測）**：於 social-core 接入 iroh 與 iroh-blobs，實作「交換公鑰即可直連好友裝置、在線即時同步純時間軸與多媒體、離線即自動斷開不可存取」的雙機點對點驗證。
-
+1. **Android 正式 Release 簽章與 F-Droid 上架準備**：將目前 CI 的 `assembleDebug` 簽章升級為正式簽章與可重現建置流程。
+2. **iOS 原生端支援**：基於 `crates/hereon-android` 已預留的通用 C-ABI（`hereon_mobile_start` / `stop` / `network_changed`），補齊 SwiftUI / WKWebView 殼層與 iOS 背景傳輸策略。
+3. **前端多語系（i18n）與無障礙優化**：補齊英文介面與國際化結構，降低跨語系使用者與開發者進場門檻。
+4. **安全與密碼學外部審閱**：針對 `crypto.rs`、`p2p.rs` 與區網配對驗證中介層進行更完整的滲透與模糊測試。
+5. **進階社交體驗探索**：在維持純無伺服器哲學的前提下，評估去中心化群組對話與同身分多裝置狀態同步方案。
