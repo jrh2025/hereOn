@@ -1,6 +1,6 @@
 [package]
 name = "hereon-android"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Hereon 手機原生共享函式庫（提供 Android JNI 與通用 C-ABI 嵌入式節點啟動）"
 

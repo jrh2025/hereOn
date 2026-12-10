@@ -754,7 +754,7 @@ pub async fn handle_mcp_rpc(
                 },
                 "serverInfo": {
                     "name": "hereon-app",
-                    "version": "1.0.0"
+                    "version": env!("CARGO_PKG_VERSION")
                 }
             }
         })),

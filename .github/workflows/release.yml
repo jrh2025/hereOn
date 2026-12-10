@@ -1,4 +1,4 @@
-name: 建置 Hereon 跨平台單檔與獨立 Android APK
+name: 建置 HereOn 跨平台單檔與獨立 Android APK
 
 on:
   push:
@@ -173,12 +173,12 @@ jobs:
       - name: 發佈 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: Hereon ${{ github.ref_name }}
+          name: HereOn ${{ github.ref_name }}
           generate_release_notes: true
           body: |
-            ## Hereon ${{ github.ref_name }}｜完全無伺服器去中心化社群平台
+            ## HereOn ${{ github.ref_name }}｜完全無伺服器去中心化社群平台
 
-            > 免註冊雲端帳號・本機 SQLite 儲存・Ed25519 防竄改簽章・`iroh` 純點對點直連與中繼・白箱本機推薦演算法・多槽位忘記密碼救援
+            > 裝置在場即同步・離場即不留痕跡・繁中／English／日本語／简体中文四國語言・本機 SQLite 儲存・Ed25519 防竄改簽章・`iroh` 純點對點直連與中繼・白箱本機推薦演算法・私訊單則收回與清空對話・本機 API 防 DNS Rebinding / CSRF 護欄 & `zeroize` 金鑰保護
 
             ### 直接下載與安裝方式
 
