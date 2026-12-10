@@ -9,7 +9,7 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "hereon-node",
     version,
-    about = "Hereon 完全無伺服器去中心化社群平台（單檔可攜節點＋內嵌響應式 PWA）"
+    about = "HereOn 完全無伺服器去中心化社群平台（單檔可攜節點＋內嵌響應式 PWA）"
 )]
 struct Cli {
     /// 本機 HTTP 介面監聽連接埠（供電腦與區網手機瀏覽器開啟）。
@@ -53,7 +53,7 @@ async fn main() {
     let local_url = format!("http://127.0.0.1:{}", handle.port);
 
     println!("============================================================");
-    println!("  Hereon 無伺服器去中心化社群節點已啟動");
+    println!("  HereOn 無伺服器去中心化社群節點已啟動");
     println!("  資料目錄：{}", cli.data_dir.display());
     println!("  電腦開啟：{local_url}");
     if let Some(ref lan) = handle.lan_url {
@@ -71,6 +71,6 @@ async fn main() {
     }
 
     let _ = tokio::signal::ctrl_c().await;
-    println!("\n正在優雅關閉 Hereon 節點與 P2P 連線…");
+    println!("\n正在優雅關閉 HereOn 節點與 P2P 連線…");
     handle.shutdown().await;
 }

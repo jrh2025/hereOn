@@ -834,7 +834,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let sk_bytes = sk.to_bytes();
+        let sk_bytes = zeroize::Zeroizing::new(sk.to_bytes());
         let state = AppState {
             data_dir: dir.path().to_path_buf(),
             store: Arc::new(RwLock::new(store)),

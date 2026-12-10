@@ -1,3 +1,5 @@
+import { formatText, getStoredLocale } from './i18n';
+
 /**
  * Android 原生 WebView 與桌面瀏覽器共用橋接層：
  * - 偵測是否運行於獨立手機 App（`HereonAndroid` JS Bridge）。
@@ -64,7 +66,9 @@ window.__hereonBiometricResult = (
   if (success && password) {
     entry.resolve(password);
   } else {
-    entry.reject(new Error(errorMessage || '驗證未通過'));
+    entry.reject(
+      new Error(errorMessage || formatText(getStoredLocale(), 'bridge.biometricNotPassed')),
+    );
   }
 };
 
@@ -208,12 +212,14 @@ export function getAutoLoginPassword(ignoreAutoFlag = false): string {
 
 /** 喚起手機原生指紋／人臉辨識驗證並取回已加密保存的登入密碼。 */
 export function requestBiometricUnlock(
-  title = 'Hereon 快速登入',
-  subtitle = '請驗證指紋或人臉以解鎖您的空間',
+  title = formatText(getStoredLocale(), 'unlock.bioPromptTitle'),
+  subtitle = formatText(getStoredLocale(), 'unlock.bioPromptSubtitle'),
 ): Promise<string> {
   const bridge = window.HereonAndroid;
   if (!bridge?.isAndroidApp?.() || !bridge.authenticateBiometric) {
-    return Promise.reject(new Error('目前裝置不支援指紋或人臉辨識登入'));
+    return Promise.reject(
+      new Error(formatText(getStoredLocale(), 'bridge.biometricUnavailable')),
+    );
   }
   const requestId = `bio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   return new Promise<string>((resolve, reject) => {
@@ -222,7 +228,11 @@ export function requestBiometricUnlock(
       bridge.authenticateBiometric!(requestId, title, subtitle);
     } catch (err) {
       pendingBiometricRequests.delete(requestId);
-      reject(err instanceof Error ? err : new Error('無法啟動生物辨識'));
+      reject(
+        err instanceof Error
+          ? err
+          : new Error(formatText(getStoredLocale(), 'bridge.biometricStartFailed')),
+      );
     }
   });
 }

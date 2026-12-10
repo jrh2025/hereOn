@@ -3,13 +3,14 @@
 use crate::assets::serve_static;
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest, Multipart, Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use futures_util::stream::Stream;
+use hereon_core::crypto::constant_time_eq;
 use hereon_core::{
     AppSettings, Circle, Comment, ConversationSummary, DirectMessage, DiscoveredPeer,
     EphemeralStore, FeedQueryOptions, FeedResult, FilterRule, FriendRequestDelivery, HereonError,
@@ -22,16 +23,17 @@ use qrcode::QrCode;
 use qrcode::render::svg;
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::{RwLock, broadcast};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
+use zeroize::Zeroizing;
 
 /// 解鎖後的執行期節點狀態。
 pub struct UnlockedRuntime {
-    pub signing_key_bytes: [u8; 32],
+    pub signing_key_bytes: Zeroizing<[u8; 32]>,
     pub identity: IdentityInfo,
     pub p2p: Arc<P2pNode>,
 }
@@ -100,6 +102,7 @@ pub struct NodeStatusResponse {
     pub recovery: RecoveryStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery_key: Option<String>,
+    pub app_version: String,
 }
 
 #[derive(Serialize)]
@@ -354,10 +357,12 @@ pub fn build_router(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         .route("/messages", get(list_conversations))
+        .route("/messages/item/{msg_id}", delete(delete_dm_message))
         .route(
             "/messages/{peer_pubkey}",
             get(get_dm_messages)
                 .post(send_dm_message)
+                .delete(clear_dm_conversation)
                 .layer(DefaultBodyLimit::max(256 * 1024 * 1024)),
         )
         .route("/messages/{peer_pubkey}/read", post(mark_dm_read))
@@ -440,7 +445,201 @@ pub fn build_router(state: AppState) -> Router {
             state.clone(),
             lan_pair_auth_middleware,
         ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security_guard_middleware,
+        ))
         .with_state(state)
+}
+
+fn attach_security_headers(resp: &mut Response) {
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+}
+
+fn forbidden_json(msg: &str) -> Response {
+    let mut resp = (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({ "error": msg })),
+    )
+        .into_response();
+    attach_security_headers(&mut resp);
+    resp
+}
+
+pub(crate) fn extract_host_only(raw_host: &str) -> Option<String> {
+    let trimmed = raw_host.trim();
+    if trimmed.is_empty() || trimmed.contains(['/', '@', '?', '#', ' ', '\t']) {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let inner = &rest[..end];
+        let after = &rest[end + 1..];
+        if !after.is_empty() {
+            let port_part = after.strip_prefix(':')?;
+            if port_part.is_empty() || !port_part.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+        }
+        return (!inner.is_empty()).then(|| inner.to_ascii_lowercase());
+    }
+    if let Ok(ip) = trimmed.parse::<Ipv6Addr>() {
+        return Some(ip.to_string());
+    }
+    if let Some((host, port_str)) = trimmed.rsplit_once(':') {
+        if port_str.is_empty()
+            || !port_str.chars().all(|c| c.is_ascii_digit())
+            || host.contains(':')
+        {
+            return None;
+        }
+        return (!host.is_empty()).then(|| host.to_ascii_lowercase());
+    }
+    Some(trimmed.to_ascii_lowercase())
+}
+
+pub(crate) fn is_allowed_host(raw_host: &str, lan_enabled: bool) -> bool {
+    let Some(host) = extract_host_only(raw_host) else {
+        return false;
+    };
+    if matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1") {
+        return true;
+    }
+    if !lan_enabled {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        match ip {
+            IpAddr::V4(v4) => {
+                return v4.is_loopback() || v4.is_private() || v4.is_link_local();
+            }
+            IpAddr::V6(v6) => {
+                let seg0 = v6.segments()[0];
+                let is_ula = (seg0 & 0xfe00) == 0xfc00;
+                let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+                return v6.is_loopback() || is_ula || is_link_local;
+            }
+        }
+    }
+    if let Ok(local) = local_ip_address::local_ip() {
+        return host == local.to_string().to_ascii_lowercase();
+    }
+    false
+}
+
+pub(crate) fn origin_matches_host(origin_or_referer: &str, host_header: &str) -> bool {
+    let trimmed_origin = origin_or_referer.trim();
+    let trimmed_host = host_header.trim();
+    if trimmed_origin.is_empty()
+        || trimmed_origin.eq_ignore_ascii_case("null")
+        || trimmed_host.is_empty()
+        || trimmed_host.contains(['/', '@', '?', '#', ' ', '\t'])
+    {
+        return false;
+    }
+    let Ok(origin_url) = url::Url::parse(trimmed_origin) else {
+        return false;
+    };
+    if !matches!(origin_url.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(origin_host) = origin_url.host_str() else {
+        return false;
+    };
+    let Ok(host_url) = url::Url::parse(&format!("{}://{trimmed_host}", origin_url.scheme())) else {
+        return false;
+    };
+    let Some(expected_host) = host_url.host_str() else {
+        return false;
+    };
+    origin_host.eq_ignore_ascii_case(expected_host)
+        && origin_url.port_or_known_default() == host_url.port_or_known_default()
+}
+
+/// 本機 HTTP 請求安全護欄中介層：
+/// 1. 驗證 `Host` 標頭防範 DNS Rebinding 攻擊；
+/// 2. 檢查 `Sec-Fetch-Site`、`Origin`、`Referer` 與自訂 `X-HereOn-CSRF` 標頭防範跨站請求偽造（CSRF）；
+/// 3. 為所有回應加上標準安全標頭（`nosniff`、`DENY`、`no-referrer`）。
+async fn security_guard_middleware(
+    State(state): State<AppState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let Some(host_str) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return forbidden_json("缺少合法 Host 標頭（已拒絕存取）");
+    };
+    if !is_allowed_host(host_str, state.lan_enabled) {
+        return forbidden_json("不允許的 Host 標頭（已阻擋疑似 DNS Rebinding 請求）");
+    }
+
+    let path = req.uri().path();
+    if path.starts_with("/api") {
+        if let Some(sfs) = req
+            .headers()
+            .get("sec-fetch-site")
+            .and_then(|v| v.to_str().ok())
+        {
+            let clean_sfs = sfs.trim();
+            if !clean_sfs.eq_ignore_ascii_case("same-origin")
+                && !clean_sfs.eq_ignore_ascii_case("none")
+            {
+                return forbidden_json("跨站請求已遭阻擋（Sec-Fetch-Site 驗證未通過）");
+            }
+        }
+
+        if let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            && !origin_matches_host(origin, host_str)
+        {
+            return forbidden_json("跨來源請求已遭阻擋（Origin 與本機 Host 不符）");
+        }
+
+        let is_mutating = matches!(
+            *req.method(),
+            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+        );
+        if is_mutating {
+            if let Some(referer) = req
+                .headers()
+                .get(header::REFERER)
+                .and_then(|v| v.to_str().ok())
+                && !origin_matches_host(referer, host_str)
+            {
+                return forbidden_json("跨來源請求已遭阻擋（Referer 與本機 Host 不符）");
+            }
+
+            let has_csrf_header = req
+                .headers()
+                .get("x-hereon-csrf")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.trim() == "1");
+            let is_mcp_endpoint = matches!(path, "/api/ai/mcp" | "/api/ai/call");
+            let has_browser_headers = req.headers().contains_key(header::ORIGIN)
+                || req.headers().contains_key(header::REFERER)
+                || req.headers().contains_key("sec-fetch-site")
+                || req.headers().contains_key("sec-fetch-mode")
+                || req.headers().contains_key("sec-fetch-dest");
+
+            if !has_csrf_header && !(is_mcp_endpoint && !has_browser_headers) {
+                return forbidden_json("缺少安全 CSRF 驗證標頭（X-HereOn-CSRF）");
+            }
+        }
+    }
+
+    let mut resp = next.run(req).await;
+    attach_security_headers(&mut resp);
+    resp
 }
 
 /// 區網手機安全配對中介層：
@@ -476,12 +675,12 @@ async fn lan_pair_auth_middleware(
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.strip_prefix("Bearer "))
-                .is_some_and(|v| v.trim() == expected_ai_token);
+                .is_some_and(|v| constant_time_eq(v.trim(), &expected_ai_token));
             let header_ai_ok = req
                 .headers()
                 .get("x-hereon-ai-token")
                 .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| v.trim() == expected_ai_token);
+                .is_some_and(|v| constant_time_eq(v.trim(), &expected_ai_token));
             if bearer_ok || header_ai_ok {
                 return next.run(req).await;
             }
@@ -493,8 +692,8 @@ async fn lan_pair_auth_middleware(
     // 檢查網址是否帶有 ?pair=<token>
     if let Some(query) = req.uri().query() {
         for pair in query.split('&') {
-            if let Some(val) = pair.strip_prefix("pair=") {
-                if val == current_token {
+            if let Some(val) = pair.strip_prefix("pair=")
+                && constant_time_eq(val, &current_token) {
                     let mut resp = Redirect::to("/").into_response();
                     let cookie = format!("hereon_pair={current_token}; Path=/; HttpOnly; SameSite=Lax");
                     if let Ok(hv) = HeaderValue::from_str(&cookie) {
@@ -502,7 +701,6 @@ async fn lan_pair_auth_middleware(
                     }
                     return resp;
                 }
-            }
         }
     }
 
@@ -511,8 +709,9 @@ async fn lan_pair_auth_middleware(
         .headers()
         .get("x-hereon-token")
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v == current_token);
+        .is_some_and(|v| constant_time_eq(v, &current_token));
 
+    let expected_cookie = format!("hereon_pair={current_token}");
     let cookie_ok = req
         .headers()
         .get(header::COOKIE)
@@ -520,7 +719,7 @@ async fn lan_pair_auth_middleware(
         .is_some_and(|cookies| {
             cookies
                 .split(';')
-                .any(|c| c.trim() == format!("hereon_pair={current_token}"))
+                .any(|c| constant_time_eq(c.trim(), &expected_cookie))
         });
 
     if header_ok || cookie_ok {
@@ -529,14 +728,14 @@ async fn lan_pair_auth_middleware(
 
     (
         StatusCode::UNAUTHORIZED,
-        "未通過區網配對驗證：請在電腦版 Hereon 設定頁掃描手機專屬配對 QR Code 開啟。",
+        "未通過區網配對驗證：請在電腦版 HereOn 設定頁掃描手機專屬配對 QR Code 開啟。",
     )
         .into_response()
 }
 
 pub(crate) async fn require_unlocked(
     state: &AppState,
-) -> ApiResult<(IdentityInfo, [u8; 32], Arc<P2pNode>)> {
+) -> ApiResult<(IdentityInfo, Zeroizing<[u8; 32]>, Arc<P2pNode>)> {
     let guard = state.runtime.read().await;
     let Some(rt) = guard.as_ref() else {
         return Err(ApiError(
@@ -544,7 +743,11 @@ pub(crate) async fn require_unlocked(
             "帳號目前尚未解鎖，請先輸入您的解鎖密碼".to_string(),
         ));
     };
-    Ok((rt.identity.clone(), rt.signing_key_bytes, Arc::clone(&rt.p2p)))
+    Ok((
+        rt.identity.clone(),
+        rt.signing_key_bytes.clone(),
+        Arc::clone(&rt.p2p),
+    ))
 }
 
 /// 從貼上的整段文字、LINE 邀請連結（`hereon://add?ticket=...`）或原始票券中自動擷取邀請碼。
@@ -588,6 +791,7 @@ async fn build_status_response(
         direct_only,
         recovery,
         recovery_key,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
     })
 }
 
@@ -595,7 +799,7 @@ async fn start_runtime_for_identity(
     state: &AppState,
     store: Arc<LocalStore>,
     identity: IdentityInfo,
-    signing_key_bytes: [u8; 32],
+    signing_key_bytes: Zeroizing<[u8; 32]>,
     connect_peers: bool,
 ) -> ApiResult<()> {
     let settings = store.get_settings()?;
@@ -654,7 +858,14 @@ async fn init_identity(
         req.security_question.as_deref(),
         req.security_answer.as_deref(),
     )?;
-    start_runtime_for_identity(&state, store, identity, signing_key.to_bytes(), false).await?;
+    start_runtime_for_identity(
+        &state,
+        store,
+        identity,
+        Zeroizing::new(signing_key.to_bytes()),
+        false,
+    )
+    .await?;
     Ok(Json(
         build_status_response(&state, Some(recovery_key)).await?,
     ))
@@ -666,7 +877,14 @@ async fn unlock_identity(
 ) -> ApiResult<Json<NodeStatusResponse>> {
     let store = state.current_store().await;
     let (identity, signing_key) = store.unlock_identity(&req.password)?;
-    start_runtime_for_identity(&state, store, identity, signing_key.to_bytes(), true).await?;
+    start_runtime_for_identity(
+        &state,
+        store,
+        identity,
+        Zeroizing::new(signing_key.to_bytes()),
+        true,
+    )
+    .await?;
     Ok(Json(build_status_response(&state, None).await?))
 }
 
@@ -783,7 +1001,14 @@ async fn recover_identity_password(
         }
     };
 
-    start_runtime_for_identity(&state, store, identity, signing_key.to_bytes(), true).await?;
+    start_runtime_for_identity(
+        &state,
+        store,
+        identity,
+        Zeroizing::new(signing_key.to_bytes()),
+        true,
+    )
+    .await?;
     Ok(Json(build_status_response(&state, None).await?))
 }
 
@@ -1083,6 +1308,42 @@ async fn mark_dm_read(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn delete_dm_message(
+    State(state): State<AppState>,
+    Path(msg_id): Path<String>,
+) -> ApiResult<StatusCode> {
+    let (_, sk_bytes, p2p) = require_unlocked(&state).await?;
+    let store = state.current_store().await;
+    let signing_key = hereon_core::crypto::signing_key_from_bytes(&sk_bytes);
+
+    let (peer_pubkey, tombstone_opt) = store.delete_dm_message(&signing_key, &msg_id)?;
+    if let Some(tombstone) = tombstone_opt {
+        let p2p_clone = Arc::clone(&p2p);
+        let peer_clone = peer_pubkey.clone();
+        tokio::spawn(async move {
+            let _ = p2p_clone.send_dm_tombstone(&peer_clone, &tombstone).await;
+        });
+    }
+    let _ = state.event_tx.send(NodeEvent::DirectMessageDeleted {
+        peer_pubkey,
+        msg_id,
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn clear_dm_conversation(
+    State(state): State<AppState>,
+    Path(peer_pubkey): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let _ = require_unlocked(&state).await?;
+    let store = state.current_store().await;
+    let deleted = store.clear_dm_conversation(&peer_pubkey)?;
+    let _ = state.event_tx.send(NodeEvent::FeedUpdated {
+        reason: "local_dm_cleared".to_string(),
+    });
+    Ok(Json(serde_json::json!({ "deleted": deleted })))
+}
+
 async fn update_profile(
     State(state): State<AppState>,
     Json(req): Json<UpdateProfileRequest>,
@@ -1332,11 +1593,10 @@ async fn record_post_view(
             .map(|p| p.author_pubkey.clone());
     }
 
-    if let Some(author_pk) = author_pubkey {
-        if author_pk != identity.pubkey {
+    if let Some(author_pk) = author_pubkey
+        && author_pk != identity.pubkey {
             p2p.send_view_receipt(&author_pk, &post_id).await;
         }
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1553,8 +1813,8 @@ async fn get_media(
 
 fn serve_bytes_with_range(mime_type: &str, bytes: &[u8], headers: &HeaderMap) -> Response {
     let total = bytes.len();
-    if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-        if let Some(spec) = range_val.strip_prefix("bytes=") {
+    if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
+        && let Some(spec) = range_val.strip_prefix("bytes=") {
             let parts: Vec<&str> = spec.split('-').collect();
             if parts.len() == 2 && total > 0 {
                 let start = parts[0].parse::<usize>().unwrap_or(0).min(total - 1);
@@ -1582,7 +1842,6 @@ fn serve_bytes_with_range(mime_type: &str, bytes: &[u8], headers: &HeaderMap) ->
                 }
             }
         }
-    }
 
     Response::builder()
         .status(StatusCode::OK)
@@ -2204,5 +2463,152 @@ mod tests {
         if let Some(rt) = state.runtime.write().await.take() {
             rt.p2p.shutdown().await;
         }
+    }
+
+    async fn send_raw_http(port: u16, raw_request: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        stream.write_all(raw_request.as_bytes()).await.unwrap();
+        let mut resp_bytes = Vec::new();
+        stream.read_to_end(&mut resp_bytes).await.unwrap();
+        String::from_utf8_lossy(&resp_bytes).into_owned()
+    }
+
+    #[tokio::test]
+    async fn test_security_middleware_dns_rebinding_csrf_and_lan_token() {
+        // 1. Host / Origin 解析與驗證邊界測試
+        assert_eq!(
+            extract_host_only("[::1]:7700").as_deref(),
+            Some("::1")
+        );
+        assert_eq!(
+            extract_host_only("127.0.0.1:7700").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            extract_host_only("localhost:7700").as_deref(),
+            Some("localhost")
+        );
+        assert!(is_allowed_host("localhost:7700", false));
+        assert!(is_allowed_host("127.0.0.1:7700", false));
+        assert!(is_allowed_host("[::1]:7700", false));
+        assert!(!is_allowed_host("192.168.1.25:7700", false));
+        assert!(is_allowed_host("192.168.1.25:7700", true));
+        assert!(is_allowed_host("10.0.0.8:7700", true));
+        assert!(is_allowed_host("[fd00::1]:7700", true));
+        assert!(!is_allowed_host("8.8.8.8:7700", true));
+        assert!(!is_allowed_host("evil.com:7700", true));
+        assert!(!is_allowed_host("127.0.0.1.evil.com:7700", true));
+
+        assert!(origin_matches_host("http://127.0.0.1:7700", "127.0.0.1:7700"));
+        assert!(origin_matches_host("http://localhost", "localhost:80"));
+        assert!(origin_matches_host("http://[::1]:7700/?tab=feed", "[::1]:7700"));
+        assert!(!origin_matches_host("null", "127.0.0.1:7700"));
+        assert!(!origin_matches_host("http://127.0.0.1:9999", "127.0.0.1:7700"));
+        assert!(!origin_matches_host("http://evil.com", "127.0.0.1:7700"));
+
+        // 2. 啟動真實本地 HTTP 伺服器驗證中介層防護行為
+        let (_dir, state, _) = build_api_test_state();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = build_router(state.clone());
+        let (tx_done, rx_done) = tokio::sync::oneshot::channel::<()>();
+        let server_handle = tokio::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                let _ = rx_done.await;
+            })
+            .await;
+        });
+
+        // 2a. DNS Rebinding 惡意 Host 應回傳 403
+        let rebind_resp = send_raw_http(
+            port,
+            "GET /api/status HTTP/1.1\r\nHost: attacker.evil.com:7700\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(rebind_resp.starts_with("HTTP/1.1 403"), "{rebind_resp}");
+
+        // 2b. 正常本機 GET 請求通過且含有標準安全標頭
+        let ok_resp = send_raw_http(
+            port,
+            &format!("GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+        )
+        .await;
+        assert!(ok_resp.starts_with("HTTP/1.1 200"), "{ok_resp}");
+        let lower_headers = ok_resp.to_ascii_lowercase();
+        assert!(lower_headers.contains("x-content-type-options: nosniff"));
+        assert!(lower_headers.contains("x-frame-options: deny"));
+        assert!(lower_headers.contains("referrer-policy: no-referrer"));
+
+        // 2c. 缺少 X-HereOn-CSRF 的狀態變更請求應遭阻擋
+        let missing_csrf = send_raw_http(
+            port,
+            &format!(
+                "POST /api/identity/lock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(missing_csrf.starts_with("HTTP/1.1 403"), "{missing_csrf}");
+
+        // 2d. 跨來源 Origin 與跨站 Sec-Fetch-Site 均應遭阻擋
+        let bad_origin = send_raw_http(
+            port,
+            &format!(
+                "POST /api/identity/lock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://evil.com\r\nX-HereOn-CSRF: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(bad_origin.starts_with("HTTP/1.1 403"), "{bad_origin}");
+
+        let bad_sfs = send_raw_http(
+            port,
+            &format!(
+                "POST /api/identity/lock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Site: cross-site\r\nX-HereOn-CSRF: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(bad_sfs.starts_with("HTTP/1.1 403"), "{bad_sfs}");
+
+        // 2e. 合法同源且附帶 X-HereOn-CSRF: 1 應成功 (204)
+        let valid_post = send_raw_http(
+            port,
+            &format!(
+                "POST /api/identity/lock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nReferer: http://127.0.0.1:{port}/?tab=settings\r\nSec-Fetch-Site: same-origin\r\nX-HereOn-CSRF: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(valid_post.starts_with("HTTP/1.1 204"), "{valid_post}");
+
+        // 2f. 非瀏覽器外部工具呼叫 MCP initialize（不帶瀏覽器標頭與 CSRF Header）應維持相容
+        let mcp_body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+        let mcp_ok = send_raw_http(
+            port,
+            &format!(
+                "POST /api/ai/mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{mcp_body}",
+                mcp_body.len()
+            ),
+        )
+        .await;
+        assert!(mcp_ok.starts_with("HTTP/1.1 200"), "{mcp_ok}");
+
+        // 若帶入跨來源 Origin 冒充瀏覽器請求 MCP 仍應被阻擋
+        let mcp_bad_origin = send_raw_http(
+            port,
+            &format!(
+                "POST /api/ai/mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://evil.com\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{mcp_body}",
+                mcp_body.len()
+            ),
+        )
+        .await;
+        assert!(mcp_bad_origin.starts_with("HTTP/1.1 403"), "{mcp_bad_origin}");
+
+        let _ = tx_done.send(());
+        let _ = server_handle.await;
     }
 }

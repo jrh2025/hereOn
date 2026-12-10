@@ -17,7 +17,7 @@ export const Avatar: React.FC<Props> = ({
   className = '',
 }) => {
   const [failed, setFailed] = useState(false);
-  const initial = (name || '友').trim().slice(0, 1).toUpperCase();
+  const initial = (name || 'U').trim().slice(0, 1).toUpperCase();
 
   if (avatarMediaId && !failed) {
     return (

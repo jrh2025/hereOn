@@ -128,9 +128,13 @@ class MainActivity : AppCompatActivity() {
                 out.write(bytes)
                 out.flush()
             }
-            Toast.makeText(this, "備份檔案已安全儲存至手機", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.backup_saved_success), Toast.LENGTH_SHORT).show()
         } catch (err: Exception) {
-            Toast.makeText(this, "儲存檔案失敗：${err.localizedMessage ?: "未知錯誤"}", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                getString(R.string.save_failed_fmt, err.localizedMessage ?: getString(R.string.unknown_error)),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -287,14 +291,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         val titleView = TextView(this).apply {
-            text = "Hereon"
+            text = getString(R.string.app_name)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             setTypeface(null, Typeface.BOLD)
             setTextColor(accentColor)
             gravity = Gravity.CENTER
         }
         val subtitleView = TextView(this).apply {
-            text = "私人專屬・自在分享"
+            text = getString(R.string.splash_subtitle)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(mutedColor)
             gravity = Gravity.CENTER
@@ -302,20 +306,20 @@ class MainActivity : AppCompatActivity() {
         }
         splashSpinner = ProgressBar(this)
         splashStatus = TextView(this).apply {
-            text = "正在開啟你的專屬空間…"
+            text = getString(R.string.splash_opening)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(textColor)
             gravity = Gravity.CENTER
             setPadding(0, dp(16), 0, dp(16))
         }
         retryButton = Button(this).apply {
-            text = "重新開啟"
+            text = getString(R.string.splash_reopen)
             visibility = View.GONE
             setOnClickListener {
                 HereonNodeService.resetFailedState()
                 visibility = View.GONE
                 splashSpinner.visibility = View.VISIBLE
-                splashStatus.text = "正在重新開啟專屬空間…"
+                splashStatus.text = getString(R.string.splash_reopening)
                 startNodeService()
                 waitForNodeAndLoad()
             }
@@ -381,7 +385,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, uri))
                 } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(this@MainActivity, "手機未安裝可開啟此連結的瀏覽器", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, getString(R.string.no_browser_installed), Toast.LENGTH_SHORT).show()
                 }
                 return true
             }
@@ -420,7 +424,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 return try {
-                    fileChooserLauncher.launch(Intent.createChooser(intent, "選擇相片或影片"))
+                    fileChooserLauncher.launch(Intent.createChooser(intent, getString(R.string.choose_media_title)))
                     true
                 } catch (_: ActivityNotFoundException) {
                     fileUploadCallback?.onReceiveValue(null)
@@ -544,11 +548,11 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val saved = readEncryptedPassword()
                 if (saved.isNullOrEmpty()) {
-                    dispatchBiometricCallback(requestId, false, "", "尚未設定記住密碼，請先輸入一次密碼登入並勾選啟用")
+                    dispatchBiometricCallback(requestId, false, "", getString(R.string.biometric_not_configured_remember))
                     return@runOnUiThread
                 }
                 if (!canUseBiometricAuth()) {
-                    dispatchBiometricCallback(requestId, false, "", "此手機尚未設定指紋或人臉辨識功能")
+                    dispatchBiometricCallback(requestId, false, "", getString(R.string.biometric_hardware_unavailable))
                     return@runOnUiThread
                 }
                 val executor = ContextCompat.getMainExecutor(this@MainActivity)
@@ -562,7 +566,7 @@ class MainActivity : AppCompatActivity() {
                             if (pwd.isNotEmpty()) {
                                 dispatchBiometricCallback(requestId, true, pwd, "")
                             } else {
-                                dispatchBiometricCallback(requestId, false, "", "無法讀取已保存之登入資訊，請改用密碼登入")
+                                dispatchBiometricCallback(requestId, false, "", getString(R.string.biometric_read_failed_use_password))
                             }
                         }
 
@@ -578,13 +582,13 @@ class MainActivity : AppCompatActivity() {
                     }
                 )
                 val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle(title.ifBlank { "Hereon 快速登入" })
-                    .setSubtitle(subtitle.ifBlank { "使用指紋或人臉辨識解鎖您的私人空間" })
+                    .setTitle(title.ifBlank { getString(R.string.biometric_prompt_title) })
+                    .setSubtitle(subtitle.ifBlank { getString(R.string.biometric_prompt_subtitle) })
                     .setAllowedAuthenticators(
                         BiometricManager.Authenticators.BIOMETRIC_STRONG or
                             BiometricManager.Authenticators.BIOMETRIC_WEAK
                     )
-                    .setNegativeButtonText("改用密碼登入")
+                    .setNegativeButtonText(getString(R.string.biometric_prompt_negative))
                     .build()
                 try {
                     prompt.authenticate(promptInfo)
@@ -593,7 +597,7 @@ class MainActivity : AppCompatActivity() {
                         requestId,
                         false,
                         "",
-                        "無法啟動生物辨識驗證：${err.localizedMessage ?: "系統不支援"}"
+                        getString(R.string.biometric_start_failed_fmt, err.localizedMessage ?: getString(R.string.system_not_supported))
                     )
                 }
             }
@@ -607,7 +611,7 @@ class MainActivity : AppCompatActivity() {
                     putExtra(Intent.EXTRA_SUBJECT, title)
                     putExtra(Intent.EXTRA_TEXT, text)
                 }
-                startActivity(Intent.createChooser(sendIntent, title.ifBlank { "分享 Hereon 名片" }))
+                startActivity(Intent.createChooser(sendIntent, title.ifBlank { getString(R.string.share_card_chooser_title) }))
             }
         }
 
@@ -617,7 +621,7 @@ class MainActivity : AppCompatActivity() {
                 Base64.decode(base64Data, Base64.DEFAULT)
             } catch (_: IllegalArgumentException) {
                 runOnUiThread {
-                    Toast.makeText(this@MainActivity, "檔案編碼格式無效", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, getString(R.string.invalid_file_encoding), Toast.LENGTH_SHORT).show()
                 }
                 return
             }
@@ -772,7 +776,7 @@ class MainActivity : AppCompatActivity() {
         when (val port = HereonNodeService.boundPort) {
             HereonNodeService.STATE_FAILED -> {
                 splashSpinner.visibility = View.GONE
-                splashStatus.text = "暫時無法開啟，請點擊下方按鈕重試。"
+                splashStatus.text = getString(R.string.splash_error_retry)
                 retryButton.visibility = View.VISIBLE
             }
             in 1..65535 -> {

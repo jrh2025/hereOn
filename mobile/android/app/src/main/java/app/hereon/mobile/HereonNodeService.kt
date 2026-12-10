@@ -59,7 +59,7 @@ class HereonNodeService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        val initialNotification = buildNotification("正在開啟私人社群空間…")
+        val initialNotification = buildNotification(getString(R.string.notif_starting))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIF_ID,
@@ -146,9 +146,9 @@ class HereonNodeService : Service() {
                 NOTIF_ID,
                 buildNotification(
                     if (port > 0) {
-                        "Hereon 連線保持中"
+                        getString(R.string.notif_connected)
                     } else {
-                        "啟動失敗，請點擊重新嘗試"
+                        getString(R.string.notif_start_failed)
                     }
                 )
             )
@@ -184,7 +184,7 @@ class HereonNodeService : Service() {
                                     continue
                                 }
                                 if (obj.optString("event") == "notification" && !MainActivity.isForeground) {
-                                    val title = obj.optString("title").ifBlank { "Hereon 新動態" }
+                                    val title = obj.optString("title").ifBlank { getString(R.string.notif_new_activity_title) }
                                     val body = obj.optString("body")
                                     val route = obj.optString("route").ifBlank { "/" }
                                     postAlertNotification(title, body, route)
@@ -274,12 +274,12 @@ class HereonNodeService : Service() {
             val manager = getSystemService(NotificationManager::class.java) ?: return
             val keepAlive = NotificationChannel(
                 CHANNEL_ID,
-                "Hereon 背景連線保護",
+                getString(R.string.notif_channel_keepalive),
                 NotificationManager.IMPORTANCE_LOW
             )
             val alerts = NotificationChannel(
                 CHANNEL_ALERTS_ID,
-                "Hereon 互動與私訊通知",
+                getString(R.string.notif_channel_alerts),
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             manager.createNotificationChannel(keepAlive)
@@ -295,7 +295,7 @@ class HereonNodeService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Hereon 私人社群")
+            .setContentTitle(getString(R.string.notif_title))
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(openIntent)

@@ -17,6 +17,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::{RwLock, broadcast, mpsc};
 use tokio::time::{Duration, interval};
 use tracing::{debug, warn};
+use zeroize::Zeroize;
 
 /// 區網探索固定 UDP 連接埠。
 pub const LAN_DISCOVERY_PORT: u16 = 47790;
@@ -37,7 +38,7 @@ impl LanDiscovery {
     /// 啟動區網自動探索廣播與監聽任務（若 UDP Port 被系統環境限制，會安全降級不中斷主程式）。
     pub fn start(
         store: Arc<LocalStore>,
-        signing_key_bytes: [u8; 32],
+        mut signing_key_bytes: [u8; 32],
         ticket_provider: Arc<dyn Fn() -> Option<PeerTicket> + Send + Sync>,
         event_tx: broadcast::Sender<NodeEvent>,
     ) -> Arc<Self> {
@@ -46,6 +47,7 @@ impl LanDiscovery {
         let (shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
 
         let signing_key = signing_key_from_bytes(&signing_key_bytes);
+        signing_key_bytes.zeroize();
         let own_pubkey = pubkey_hex(&signing_key);
 
         let recv_discovered = Arc::clone(&discovered);
@@ -144,14 +146,14 @@ impl LanDiscovery {
                             None => std::future::pending().await,
                         }
                     } => {
-                        if let Ok((len, src_addr)) = recv_res {
-                            if let Ok(mut beacon) = serde_json::from_slice::<LanBeacon>(&buf[..len]) {
+                        if let Ok((len, src_addr)) = recv_res
+                            && let Ok(mut beacon) = serde_json::from_slice::<LanBeacon>(&buf[..len]) {
                                 if beacon.pubkey == recv_own_pk || !verify_lan_beacon(&beacon) {
                                     continue;
                                 }
                                 // 以實際 UDP 來源 IP 自動補強直連地址（確保同 Wi-Fi 手機端即時互通）
-                                if let IpAddr::V4(src_v4) = src_addr.ip() {
-                                    if !src_v4.is_loopback() && !src_v4.is_unspecified() {
+                                if let IpAddr::V4(src_v4) = src_addr.ip()
+                                    && !src_v4.is_loopback() && !src_v4.is_unspecified() {
                                         let udp_port = beacon
                                             .ticket
                                             .direct_addrs
@@ -166,7 +168,6 @@ impl LanDiscovery {
                                             }
                                         }
                                     }
-                                }
                                 let Ok(ticket_encoded) = beacon.ticket.encode_ticket() else {
                                     continue;
                                 };
@@ -194,7 +195,6 @@ impl LanDiscovery {
                                     let _ = recv_event_tx.send(NodeEvent::NearbyPeersUpdated);
                                 }
                             }
-                        }
                     }
                 }
             }
@@ -226,7 +226,7 @@ impl LanDiscovery {
                 d
             })
             .collect();
-        out.sort_by(|a, b| b.last_seen_at.cmp(&a.last_seen_at));
+        out.sort_by_key(|a| std::cmp::Reverse(a.last_seen_at));
         out
     }
 
@@ -250,11 +250,10 @@ fn collect_lan_ipv4_addrs() -> Vec<Ipv4Addr> {
     let mut out = Vec::new();
     if let Ok(ifaces) = list_afinet_netifas() {
         for (_name, addr) in ifaces {
-            if let IpAddr::V4(v4) = addr {
-                if !v4.is_loopback() && !v4.is_unspecified() && !v4.is_link_local() && !out.contains(&v4) {
+            if let IpAddr::V4(v4) = addr
+                && !v4.is_loopback() && !v4.is_unspecified() && !v4.is_link_local() && !out.contains(&v4) {
                     out.push(v4);
                 }
-            }
         }
     }
     out

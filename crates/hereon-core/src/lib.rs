@@ -484,12 +484,11 @@ mod tests {
 
         let mut accepted_on_a = false;
         for _ in 0..20 {
-            if let Ok(Some(p)) = store_a.get_peer(&id_b.pubkey) {
-                if p.relationship == RelationshipStatus::Accepted {
+            if let Ok(Some(p)) = store_a.get_peer(&id_b.pubkey)
+                && p.relationship == RelationshipStatus::Accepted {
                     accepted_on_a = true;
                     break;
                 }
-            }
             sleep(Duration::from_millis(150)).await;
         }
         assert!(accepted_on_a, "甲應自動收到乙的接受確認而升級為正式好友");
@@ -602,6 +601,16 @@ mod tests {
             !rec_feed.items[0].recommendation_reasons.is_empty(),
             "為你推薦應附帶透明推薦理由標籤"
         );
+        assert!(
+            rec_feed.items[0]
+                .recommendation_reason_items
+                .iter()
+                .any(|r| r.code == "manual_interest" && r.param.as_deref() == Some("攝影")),
+            "為你推薦應同時附帶結構化理由供多國語言渲染"
+        );
+        let kws_ja = extract_keywords("東京でカメラとコーヒーを楽しむ", &[], &[]);
+        assert!(kws_ja.iter().any(|k| k == "カメラ"));
+        assert!(kws_ja.iter().any(|k| k == "コーヒー"));
         let score_before = rec_feed.items[0].recommendation_score.unwrap_or(0.0);
 
         // 點選「減少推薦」應降低該貼文推薦分數
@@ -1167,5 +1176,92 @@ mod tests {
             .init_identity_with_recovery("全新開始", "fresh-pass-99", None, None, None)
             .unwrap();
         assert_ne!(fresh_me.pubkey, me.pubkey);
+    }
+
+    #[test]
+    fn test_dm_delete_tombstone_no_resurrection_and_clear_conversation() {
+        let dir_a = TempDir::new().unwrap();
+        let dir_b = TempDir::new().unwrap();
+        let store_a = LocalStore::open(dir_a.path()).unwrap();
+        let store_b = LocalStore::open(dir_b.path()).unwrap();
+
+        let (id_a, sk_a) = store_a.init_identity("甲端", "pass-aaaa-1234").unwrap();
+        let (id_b, sk_b) = store_b.init_identity("乙端", "pass-bbbb-1234").unwrap();
+        store_a
+            .upsert_peer(&id_b.pubkey, "乙端", &["摯友".to_string()], true, None)
+            .unwrap();
+        store_b
+            .upsert_peer(&id_a.pubkey, "甲端", &["摯友".to_string()], true, None)
+            .unwrap();
+
+        // 1. 甲端寄送含有附件的私訊給乙端，並模擬乙端同步收到
+        let media = store_a
+            .save_dm_media("pending", "dm.png", "image/png", b"dm-img-bytes")
+            .unwrap();
+        let dm_from_a = store_a
+            .create_local_dm(&sk_a, &id_b.pubkey, "等會要收回的訊息", vec![], vec![media.clone()])
+            .unwrap();
+        assert!(store_b.upsert_incoming_dm(&id_b.pubkey, &dm_from_a).unwrap());
+        assert_eq!(store_b.list_dm_messages(&id_a.pubkey, 50).unwrap().len(), 1);
+
+        // 甲端刪除自己發送的訊息，產生有效簽章墓碑且附件檔案已被刪除
+        let (peer_pk, tomb_opt) = store_a.delete_dm_message(&sk_a, &dm_from_a.msg_id).unwrap();
+        assert_eq!(peer_pk, id_b.pubkey);
+        let tomb = tomb_opt.expect("發送方刪除應產生簽章墓碑");
+        assert!(crypto::verify_dm_tombstone(&tomb));
+        assert!(store_a.find_local_own_media_file(&media.media_id).unwrap().is_none());
+        assert_eq!(
+            store_a
+                .list_dm_tombstones_for_sync(&id_a.pubkey, &id_b.pubkey, 20)
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // 乙端套用甲端墓碑後該訊息被清除，且後續重複同步該訊息也不會復活
+        assert!(store_b.apply_remote_dm_tombstone(&id_b.pubkey, &tomb).unwrap());
+        assert!(store_b.list_dm_messages(&id_a.pubkey, 50).unwrap().is_empty());
+        assert!(!store_b.upsert_incoming_dm(&id_b.pubkey, &dm_from_a).unwrap());
+        assert!(store_b.list_dm_messages(&id_a.pubkey, 50).unwrap().is_empty());
+
+        // 2. 乙端寄出兩則私訊給甲端；甲端先單獨刪除第 1 則（本機刪除），確認同步重送不會復活
+        let dm_b1 = store_b
+            .create_local_dm(&sk_b, &id_a.pubkey, "乙端訊息一", vec![], vec![])
+            .unwrap();
+        let dm_b2 = store_b
+            .create_local_dm(&sk_b, &id_a.pubkey, "乙端訊息二", vec![], vec![])
+            .unwrap();
+        assert!(store_a.upsert_incoming_dm(&id_a.pubkey, &dm_b1).unwrap());
+        assert!(store_a.upsert_incoming_dm(&id_a.pubkey, &dm_b2).unwrap());
+
+        let (_, local_tomb) = store_a.delete_dm_message(&sk_a, &dm_b1.msg_id).unwrap();
+        assert!(local_tomb.is_none(), "刪除對方訊息不應產生雙端收回簽章墓碑");
+        assert!(!store_a.upsert_incoming_dm(&id_a.pubkey, &dm_b1).unwrap());
+        assert_eq!(store_a.list_dm_messages(&id_b.pubkey, 50).unwrap().len(), 1);
+
+        // 3. 甲端清空與乙端的整段對話，殘餘訊息歸零且乙端重新補同步也不會復活
+        let cleared = store_a.clear_dm_conversation(&id_b.pubkey).unwrap();
+        assert_eq!(cleared, 1);
+        assert!(store_a.list_dm_messages(&id_b.pubkey, 50).unwrap().is_empty());
+        assert!(!store_a.upsert_incoming_dm(&id_a.pubkey, &dm_b2).unwrap());
+    }
+
+    #[test]
+    fn test_constant_time_eq_and_secret_zeroize() {
+        use zeroize::{Zeroize, Zeroizing};
+
+        assert!(crypto::constant_time_eq("token-abc-123", "token-abc-123"));
+        assert!(!crypto::constant_time_eq("token-abc-123", "token-abc-124"));
+        assert!(!crypto::constant_time_eq("token-abc-123", "token-abc-12"));
+        assert!(!crypto::constant_time_eq("", "non-empty"));
+        assert!(crypto::constant_time_eq("", ""));
+
+        let mut buf = [0xAAu8; 32];
+        buf.zeroize();
+        assert_eq!(buf, [0u8; 32]);
+
+        let wrapped = Zeroizing::new([0x55u8; 32]);
+        assert_eq!(wrapped.len(), 32);
+        drop(wrapped);
     }
 }

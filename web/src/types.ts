@@ -1,4 +1,4 @@
-/** Hereon 前端 API 型別與通訊封裝 */
+/** HereOn 前端 API 型別與通訊封裝 */
 
 export interface ProfileField {
   value: string;
@@ -113,6 +113,7 @@ export interface NodeStatus {
   direct_only: boolean;
   recovery?: RecoveryStatus;
   recovery_key?: string;
+  app_version?: string;
 }
 
 export interface Circle {
@@ -227,6 +228,11 @@ export interface Reaction {
   signature: string;
 }
 
+export interface RecommendationReasonItem {
+  code: string;
+  param?: string | null;
+}
+
 export interface FeedItem {
   post: Post;
   comments: Comment[];
@@ -238,6 +244,7 @@ export interface FeedItem {
   display_author_name: string;
   recommendation_score?: number | null;
   recommendation_reasons?: string[];
+  recommendation_reason_items?: RecommendationReasonItem[];
   is_public_discovery?: boolean;
   reach_count?: number | null;
   comment_reactions?: Record<string, Reaction[]>;

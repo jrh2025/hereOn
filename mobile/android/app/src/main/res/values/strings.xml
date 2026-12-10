@@ -1,3 +1,30 @@
 <resources>
-    <string name="app_name">Hereon</string>
+    <string name="app_name">HereOn</string>
+    <string name="notif_title">HereOn Private Network</string>
+    <string name="notif_starting">Opening your private space…</string>
+    <string name="notif_connected">HereOn connection active</string>
+    <string name="notif_start_failed">Failed to start. Tap to retry.</string>
+    <string name="notif_new_activity_title">New activity on HereOn</string>
+    <string name="notif_channel_keepalive">HereOn background connection</string>
+    <string name="notif_channel_alerts">HereOn interactions &amp; messages</string>
+    <string name="backup_saved_success">Backup file saved safely to your device</string>
+    <string name="unknown_error">Unknown error</string>
+    <string name="save_failed_fmt">Failed to save file: %1$s</string>
+    <string name="splash_subtitle">Private Space ・ Share Freely</string>
+    <string name="splash_opening">Opening your private space…</string>
+    <string name="splash_reopen">Reopen</string>
+    <string name="splash_reopening">Reopening your private space…</string>
+    <string name="no_browser_installed">No browser app is installed to open this link</string>
+    <string name="choose_media_title">Choose photos or videos</string>
+    <string name="biometric_not_configured_remember">Remember password is not enabled yet. Please sign in with your password once and enable it.</string>
+    <string name="biometric_hardware_unavailable">Fingerprint or face unlock is not configured on this device</string>
+    <string name="biometric_read_failed_use_password">Unable to read saved login credentials. Please sign in with your password.</string>
+    <string name="biometric_prompt_title">HereOn Quick Unlock</string>
+    <string name="biometric_prompt_subtitle">Use fingerprint or face recognition to unlock your private space</string>
+    <string name="biometric_prompt_negative">Use Password</string>
+    <string name="system_not_supported">Not supported by system</string>
+    <string name="biometric_start_failed_fmt">Unable to start biometric authentication: %1$s</string>
+    <string name="share_card_chooser_title">Share HereOn Card</string>
+    <string name="invalid_file_encoding">Invalid file encoding format</string>
+    <string name="splash_error_retry">Unable to open right now. Please tap the button below to retry.</string>
 </resources>

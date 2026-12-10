@@ -7,10 +7,12 @@ import {
   Maximize2,
   MessageSquare,
   Send,
+  Trash2,
   Video,
   X,
 } from 'lucide-react';
-import { api, formatRelativeTime } from '../api';
+import { api } from '../api';
+import { useI18n } from '../i18n';
 import {
   isImageCompressionEnabled,
   prepareFilesForUpload,
@@ -55,6 +57,7 @@ export const MessagesPanel: React.FC<Props> = ({
   onOpenFriendProfile,
   onToast,
 }) => {
+  const { t, formatRelativeTime } = useI18n();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedPeer, setSelectedPeer] = useState<string | null>(initialPeerPubkey ?? null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
@@ -67,6 +70,8 @@ export const MessagesPanel: React.FC<Props> = ({
   const [sending, setSending] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [deletingMsgId, setDeletingMsgId] = useState<string | null>(null);
+  const [clearingChat, setClearingChat] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
@@ -167,10 +172,47 @@ export const MessagesPanel: React.FC<Props> = ({
       setMessages((prev) => [...prev, sent]);
       void loadConversations();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : '傳送私訊失敗');
+      onToast(err instanceof Error ? err.message : t('messages.sendFailed'));
     } finally {
       setSending(false);
       setUploadProgress(null);
+    }
+  };
+
+  const handleDeleteMessage = async (dm: DirectMessage) => {
+    if (deletingMsgId || clearingChat) return;
+    const mine = dm.sender_pubkey === ownPubkey;
+    const confirmText = mine ? t('messages.confirmDeleteOwn') : t('messages.confirmDeleteLocal');
+    if (!window.confirm(confirmText)) return;
+    setDeletingMsgId(dm.msg_id);
+    try {
+      await api.deleteDirectMessage(dm.msg_id);
+      setMessages((prev) => prev.filter((item) => item.msg_id !== dm.msg_id));
+      onUnreadChanged?.();
+      void loadConversations();
+      onToast(t('messages.deletedToast'));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : t('messages.deleteFailed'));
+    } finally {
+      setDeletingMsgId(null);
+    }
+  };
+
+  const handleClearConversation = async () => {
+    if (!selectedPeer || clearingChat || deletingMsgId) return;
+    const peerName = activeConversation?.peer_alias || t('common.friendFallback');
+    if (!window.confirm(t('messages.confirmClearChat', { name: peerName }))) return;
+    setClearingChat(true);
+    try {
+      await api.clearConversation(selectedPeer);
+      setMessages([]);
+      onUnreadChanged?.();
+      void loadConversations();
+      onToast(t('messages.clearedToast'));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : t('messages.clearFailed'));
+    } finally {
+      setClearingChat(false);
     }
   };
 
@@ -181,23 +223,25 @@ export const MessagesPanel: React.FC<Props> = ({
           <div className="flex items-center justify-between">
             <h1 className="font-bold text-base flex items-center gap-2">
               <MessageSquare className="w-5 h-5 text-[var(--accent)]" />
-              點對點加密私訊
+              {t('messages.title')}
             </h1>
-            <span className="text-[11px] text-[var(--text-muted)]">僅雙方裝置可見</span>
+            <span className="text-[11px] text-[var(--text-muted)]">{t('messages.badge')}</span>
           </div>
 
           {loadingList ? (
-            <p className="text-xs text-[var(--text-muted)] py-6 text-center">載入對話中…</p>
+            <p className="text-xs text-[var(--text-muted)] py-6 text-center">
+              {t('messages.loadingList')}
+            </p>
           ) : conversations.length === 0 ? (
             <div className="rounded-2xl bg-[var(--bg)] p-6 text-center text-xs text-[var(--text-muted)] leading-relaxed">
-              目前還沒有可私訊的好友。請先到「好友」頁面加上好友，成為正式好友後就能即時一對一私訊！
+              {t('messages.emptyList')}
             </div>
           ) : (
             <div className="space-y-2">
               {conversations.map((conv) => {
                 const lastText = conv.last_message
-                  ? conv.last_message.content_text.trim() || '[相片／影片訊息]'
-                  : '點擊開始一對一私訊';
+                  ? conv.last_message.content_text.trim() || t('messages.mediaPreview')
+                  : t('messages.tapToStart');
                 return (
                   <button
                     key={conv.peer_pubkey}
@@ -250,12 +294,12 @@ export const MessagesPanel: React.FC<Props> = ({
                 type="button"
                 onClick={() => setSelectedPeer(null)}
                 className="p-2 rounded-xl border border-[var(--border)] hover:bg-[var(--surface-muted)] cursor-pointer shrink-0"
-                title="返回對話列表"
+                title={t('messages.backToList')}
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
               <Avatar
-                name={activeConversation?.peer_alias || '好友'}
+                name={activeConversation?.peer_alias || t('common.friendFallback')}
                 avatarMediaId={activeConversation?.avatar_media_id}
                 sizeClass="w-9 h-9"
               />
@@ -265,22 +309,38 @@ export const MessagesPanel: React.FC<Props> = ({
                 className="min-w-0 text-left cursor-pointer hover:opacity-80"
               >
                 <p className="font-bold text-sm truncate">
-                  {activeConversation?.peer_alias || '好友對話'}
+                  {activeConversation?.peer_alias || t('messages.chatFallbackTitle')}
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {activeConversation?.online ? '在線上・點此看好友貼文' : '離線中・送出後上線即送達'}
+                  {activeConversation?.online ? t('messages.onlineHint') : t('messages.offlineHint')}
                 </p>
               </button>
             </div>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleClearConversation()}
+                disabled={clearingChat}
+                className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2.5 py-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/40 cursor-pointer disabled:opacity-50 shrink-0"
+                title={t('messages.clearChatBtn')}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{t('messages.clearChatBtn')}</span>
+              </button>
+            )}
           </div>
 
           {/* 訊息氣泡區 */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[var(--bg)]">
             {loadingChat && messages.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)] text-center py-8">載入訊息中…</p>
+              <p className="text-xs text-[var(--text-muted)] text-center py-8">
+                {t('messages.loadingChat')}
+              </p>
             ) : messages.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)] text-center py-8">
-                跟 {activeConversation?.peer_alias || '好友'} 說聲嗨吧！所有文字與相片只在你們兩人的裝置之間加密傳輸。
+                {t('messages.emptyChat', {
+                  name: activeConversation?.peer_alias || t('common.friendFallback'),
+                })}
               </p>
             ) : (
               messages.map((dm) => {
@@ -329,7 +389,7 @@ export const MessagesPanel: React.FC<Props> = ({
                                     className="inline-flex items-center gap-1 rounded-full bg-black/65 text-white px-2 py-0.5 text-[10px] absolute top-1.5 right-1.5 cursor-pointer"
                                   >
                                     <Maximize2 className="w-3 h-3" />
-                                    全螢幕
+                                    {t('post.fullscreen')}
                                   </button>
                                 </div>
                               );
@@ -353,21 +413,31 @@ export const MessagesPanel: React.FC<Props> = ({
                       )}
                     </div>
 
-                    <div className="mt-1 flex items-center gap-1 text-[10px] text-[var(--text-muted)] px-1">
+                    <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)] px-1">
                       <span>{formatRelativeTime(dm.created_at)}</span>
                       {mine && (
                         dm.read_at ? (
                           <span className="inline-flex items-center gap-0.5 text-[var(--verified)]">
                             <CheckCheck className="w-3 h-3" />
-                            已讀
+                            {t('messages.read')}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-0.5">
                             <Check className="w-3 h-3" />
-                            已送出
+                            {t('messages.sent')}
                           </span>
                         )
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteMessage(dm)}
+                        disabled={deletingMsgId === dm.msg_id || clearingChat}
+                        className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer disabled:opacity-40"
+                        title={t('messages.deleteBtnTitle')}
+                        aria-label={t('messages.deleteBtnTitle')}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
                     </div>
                   </div>
                 );
@@ -408,7 +478,7 @@ export const MessagesPanel: React.FC<Props> = ({
             {uploadProgress !== null && (
               <div className="space-y-1">
                 <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
-                  <span>正在傳送相片／影片…</span>
+                  <span>{t('messages.sendingMedia')}</span>
                   <span>{uploadProgress}%</span>
                 </div>
                 <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
@@ -422,7 +492,7 @@ export const MessagesPanel: React.FC<Props> = ({
 
             <div className="flex items-center gap-1.5">
               <label
-                title="傳送相片"
+                title={t('messages.attachPhotoTitle')}
                 className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer shrink-0"
               >
                 <ImagePlus className="w-4 h-4" />
@@ -438,7 +508,7 @@ export const MessagesPanel: React.FC<Props> = ({
                 />
               </label>
               <label
-                title="傳送影片"
+                title={t('messages.attachVideoTitle')}
                 className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer shrink-0"
               >
                 <Video className="w-4 h-4" />
@@ -457,7 +527,7 @@ export const MessagesPanel: React.FC<Props> = ({
                 type="text"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="輸入私訊內容…"
+                placeholder={t('messages.inputPlaceholder')}
                 className="flex-1 min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
               />
               <button
@@ -486,7 +556,7 @@ export const MessagesPanel: React.FC<Props> = ({
           </button>
           <img
             src={lightboxSrc}
-            alt="私訊圖片預覽"
+            alt={t('messages.lightboxAlt')}
             className="max-w-full max-h-[90vh] rounded-2xl object-contain"
           />
         </div>

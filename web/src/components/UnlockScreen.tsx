@@ -18,6 +18,8 @@ import {
   Upload,
 } from 'lucide-react';
 import { api } from '../api';
+import { useI18n } from '../i18n';
+import { LanguageSelector } from './LanguageSelector';
 import {
   clearLoginCredentials,
   downloadBlobSafely,
@@ -40,38 +42,19 @@ interface Props {
 type ScreenMode = 'main' | 'created_recovery' | 'forgot' | 'restore';
 type ForgotMethod = 'recovery_key' | 'security_answer' | 'biometric';
 
-const PRESET_QUESTIONS = [
-  '我第一隻寵物的名字是？',
-  '我最喜歡的一座城市是？',
-  '對我最有意義的一個年份或紀念日？',
-  '我小時候最常去的地方是？',
-];
-
-function buildRecoveryCardText(displayName: string, pubkey: string, recoveryKey: string): string {
-  const created = new Date().toLocaleString('zh-TW');
-  return [
-    '========================================',
-    'Hereon 緊急密碼救援卡（請妥善離線保管）',
-    '========================================',
-    `顯示名稱：${displayName}`,
-    `身分公鑰：${pubkey}`,
-    `產生時間：${created}`,
-    '',
-    `緊急救援碼：${recoveryKey}`,
-    '',
-    '重要說明：',
-    '1. Hereon 為完全無伺服器端對端加密平台，沒有中央客服可替你重設密碼。',
-    '2. 若日後忘記登入密碼，可在登入畫面點選「忘記密碼」，輸入上方緊急救援碼即可立即重設新密碼並完整保留既有身分、好友與貼文。',
-    '3. 請勿將此檔案公開分享給他人；若在設定中重新產生救援碼，本張舊救援卡將立即失效。',
-  ].join('\n');
-}
-
 export const UnlockScreen: React.FC<Props> = ({
   hasIdentity,
   recovery,
   onUnlocked,
   onResetIdentity,
 }) => {
+  const { t, formatDateTime } = useI18n();
+  const presetQuestions = [
+    t('unlock.presetQ1'),
+    t('unlock.presetQ2'),
+    t('unlock.presetQ3'),
+    t('unlock.presetQ4'),
+  ];
   const [caps, setCaps] = useState(() => getAuthCapabilities());
   const [screenMode, setScreenMode] = useState<ScreenMode>('main');
   const [recoveryInfo, setRecoveryInfo] = useState<RecoveryStatus | undefined>(recovery);
@@ -132,21 +115,31 @@ export const UnlockScreen: React.FC<Props> = ({
     setLoading(true);
     try {
       const savedPw = await requestBiometricUnlock(
-        'Hereon 指紋／人臉快速登入',
-        '請驗證您的指紋或人臉以解鎖空間',
+        t('unlock.bioPromptTitle'),
+        t('unlock.bioPromptSubtitle'),
       );
       const next = await api.unlockIdentity(savedPw);
       markManualLogout(false);
       onUnlockedRef.current(next);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '驗證未完成';
-      if (msg && !msg.includes('改用密碼') && !msg.includes('取消') && !msg.toLowerCase().includes('cancel')) {
+      const msg = err instanceof Error ? err.message : t('bridge.biometricNotPassed');
+      const lower = msg.toLowerCase();
+      if (
+        msg &&
+        !msg.includes('改用密碼') &&
+        !msg.includes('改用密码') &&
+        !msg.includes('取消') &&
+        !msg.includes('キャンセル') &&
+        !msg.includes('パスワード') &&
+        !lower.includes('cancel') &&
+        !lower.includes('use password')
+      ) {
         setError(msg);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   // 僅於進入畫面且 hasIdentity 確定時執行一次自動登入或生物辨識檢查，絕不覆蓋使用者手動勾選狀態
   useEffect(() => {
@@ -175,7 +168,7 @@ export const UnlockScreen: React.FC<Props> = ({
           .catch(() => {
             clearLoginCredentials();
             setCaps(getAuthCapabilities());
-            setError('先前記憶的密碼已不適用，請重新輸入密碼登入');
+            setError(t('unlock.savedPwInvalid'));
           })
           .finally(() => {
             setAutoTrying(false);
@@ -224,23 +217,23 @@ export const UnlockScreen: React.FC<Props> = ({
 
     if (!hasIdentity) {
       if (!displayName.trim()) {
-        setError('請輸入您的顯示名稱');
+        setError(t('unlock.errNameRequired'));
         return;
       }
       if (password.length < 4) {
-        setError('請設定至少 4 個字元的登入密碼');
+        setError(t('unlock.errPwMin'));
         return;
       }
       if (password !== confirmPassword) {
-        setError('兩次輸入的密碼不一致');
+        setError(t('unlock.errPwMismatch'));
         return;
       }
       if ((initQuestion.trim() && !initAnswer.trim()) || (!initQuestion.trim() && initAnswer.trim())) {
-        setError('若要設定安全提示問題，請同時填寫問題與答案');
+        setError(t('unlock.errSecQAPair'));
         return;
       }
     } else if (!password) {
-      setError('請輸入您的登入密碼');
+      setError(t('unlock.errPwRequired'));
       return;
     }
 
@@ -270,7 +263,7 @@ export const UnlockScreen: React.FC<Props> = ({
         onUnlockedRef.current(next);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '操作失敗');
+      setError(err instanceof Error ? err.message : t('common.unknownError'));
     } finally {
       setLoading(false);
     }
@@ -282,11 +275,11 @@ export const UnlockScreen: React.FC<Props> = ({
     setNotice(null);
 
     if (recoverNewPw.length < 4) {
-      setError('新密碼長度至少需 4 個字元');
+      setError(t('unlock.errNewPwMin'));
       return;
     }
     if (recoverNewPw !== recoverConfirmPw) {
-      setError('兩次輸入的新密碼不一致');
+      setError(t('unlock.errNewPwMismatch'));
       return;
     }
 
@@ -294,8 +287,8 @@ export const UnlockScreen: React.FC<Props> = ({
     try {
       if (forgotMethod === 'biometric') {
         const oldSavedPw = await requestBiometricUnlock(
-          '驗證指紋／人臉以重設密碼',
-          '通過生物辨識後將為您變更 Hereon 登入密碼',
+          t('unlock.bioResetTitle'),
+          t('unlock.bioResetSubtitle'),
         );
         await api.unlockIdentity(oldSavedPw);
         await api.changePassword(oldSavedPw, recoverNewPw);
@@ -308,7 +301,11 @@ export const UnlockScreen: React.FC<Props> = ({
 
       const secret = forgotMethod === 'recovery_key' ? recoveryCodeInput.trim() : secAnswerInput.trim();
       if (!secret) {
-        setError(forgotMethod === 'recovery_key' ? '請輸入緊急救援碼' : '請輸入安全問題答案');
+        setError(
+          forgotMethod === 'recovery_key'
+            ? t('unlock.errRecoveryRequired')
+            : t('unlock.errSecARequired'),
+        );
         return;
       }
 
@@ -319,7 +316,7 @@ export const UnlockScreen: React.FC<Props> = ({
       markManualLogout(false);
       onUnlockedRef.current(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '重設密碼失敗');
+      setError(err instanceof Error ? err.message : t('unlock.errResetFailed'));
     } finally {
       setLoading(false);
     }
@@ -328,7 +325,7 @@ export const UnlockScreen: React.FC<Props> = ({
   const handleResetIdentityConfirm = async () => {
     setError(null);
     if (resetConfirmText.trim() !== 'RESET') {
-      setError('請在確認框中完整輸入大寫 RESET');
+      setError(t('unlock.errResetKeyword'));
       return;
     }
     setLoading(true);
@@ -342,10 +339,10 @@ export const UnlockScreen: React.FC<Props> = ({
       setDisplayName('');
       setRecoveryInfo(fresh.recovery);
       setScreenMode('main');
-      setNotice('已清除舊的本機身分資料，現在可以重新建立全新帳號');
+      setNotice(t('unlock.resetSuccessNotice'));
       onResetIdentity?.(fresh);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '重置失敗');
+      setError(err instanceof Error ? err.message : t('unlock.resetFailed'));
     } finally {
       setLoading(false);
     }
@@ -354,7 +351,7 @@ export const UnlockScreen: React.FC<Props> = ({
   const handleQuickSavedUnlock = async () => {
     const saved = getAutoLoginPassword(true);
     if (!saved) {
-      setError('目前沒有可用的已記住密碼，請手動輸入一次密碼');
+      setError(t('unlock.noSavedPw'));
       return;
     }
     setLoading(true);
@@ -366,7 +363,7 @@ export const UnlockScreen: React.FC<Props> = ({
     } catch (err) {
       clearLoginCredentials();
       setCaps(getAuthCapabilities());
-      setError(err instanceof Error ? err.message : '記住的密碼已失效，請重新輸入');
+      setError(err instanceof Error ? err.message : t('unlock.savedPwInvalid'));
     } finally {
       setLoading(false);
     }
@@ -376,22 +373,22 @@ export const UnlockScreen: React.FC<Props> = ({
     e.preventDefault();
     setError(null);
     if (!backupFile) {
-      setError('請選擇 .hereon-backup 備份檔案');
+      setError(t('unlock.errBackupFile'));
       return;
     }
     if (!backupPassword) {
-      setError('請輸入備份檔案加密密碼');
+      setError(t('unlock.errBackupPw'));
       return;
     }
     setLoading(true);
     try {
-      const res = await api.restoreBackup(backupFile, backupPassword);
+      await api.restoreBackup(backupFile, backupPassword);
       clearLoginCredentials();
-      setNotice(res.message || '備份已還原，請輸入原身分密碼登入');
+      setNotice(t('unlock.restoreSuccessNotice'));
       setScreenMode('main');
       setTimeout(() => window.location.reload(), 800);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '還原備份失敗');
+      setError(err instanceof Error ? err.message : t('unlock.restoreFailed'));
     } finally {
       setLoading(false);
     }
@@ -403,33 +400,32 @@ export const UnlockScreen: React.FC<Props> = ({
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg)]">
       <div className="w-full max-w-md rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 shadow-sm">
-        <div className="flex items-center gap-3 mb-5">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--accent)] text-white flex items-center justify-center shadow-sm">
-            <ShieldCheck className="w-7 h-7" />
+        <div className="flex items-start justify-between gap-2 mb-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--accent)] text-white flex items-center justify-center shadow-sm shrink-0">
+              <ShieldCheck className="w-7 h-7" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold tracking-tight">{t('app.name')}</h1>
+              <p className="text-xs text-[var(--text-muted)]">{t('unlock.subtitle')}</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">Hereon</h1>
-            <p className="text-xs text-[var(--text-muted)]">
-              專屬於你的私人社群空間・免註冊帳號・資料只留在你的裝置上
-            </p>
-          </div>
+          <LanguageSelector compact />
         </div>
 
         {screenMode === 'main' && (
           <div className="mb-6 rounded-2xl bg-[var(--surface-muted)] p-3.5 text-xs leading-relaxed text-[var(--text-muted)] space-y-1">
             <p className="font-semibold text-[var(--text)] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-              打開就能用・不用伺服器、沒有廣告追蹤
+              {t('unlock.bannerTitle')}
             </p>
-            <p>
-              只要設定一個暱稱與登入密碼，就能安心分享生活貼文、相片影片與私訊好友，所有資料完全由你自己掌握。
-            </p>
+            <p>{t('unlock.bannerBody')}</p>
           </div>
         )}
 
         {autoTrying && (
           <div className="mb-4 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3.5 py-2.5 text-sm text-[var(--accent)] font-medium text-center">
-            正在使用已記住的密碼自動登入…
+            {t('unlock.autoTrying')}
           </div>
         )}
 
@@ -449,10 +445,10 @@ export const UnlockScreen: React.FC<Props> = ({
             <div className="rounded-2xl border-2 border-amber-400/70 bg-amber-50/70 dark:bg-amber-950/25 p-4 space-y-2.5">
               <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-bold text-sm">
                 <LifeBuoy className="w-4 h-4 shrink-0" />
-                請務必保存你的「緊急救援碼」
+                {t('unlock.recoveryTitle')}
               </div>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                Hereon 沒有中央伺服器可替你重設密碼。若未來忘記登入密碼，只要輸入這組救援碼就能立刻重設新密碼，完整保留你的帳號、好友與貼文！
+                {t('unlock.recoveryDesc')}
               </p>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-center font-mono text-sm font-bold tracking-wider select-all break-all">
                 {issuedRecoveryKey}
@@ -466,23 +462,35 @@ export const UnlockScreen: React.FC<Props> = ({
                       setCopiedRecovery(true);
                       setTimeout(() => setCopiedRecovery(false), 2000);
                     } catch {
-                      setError('無法自動複製，請長按上方救援碼手動複製');
+                      setError(t('unlock.copyRecoveryFailed'));
                     }
                   }}
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer"
                 >
                   {copiedRecovery ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedRecovery ? '已複製！' : '複製救援碼'}
+                  {copiedRecovery ? t('common.copied') : t('unlock.copyRecovery')}
                 </button>
                 <button
                   type="button"
                   onClick={async () => {
                     const id = pendingUnlockedStatus.identity;
-                    const text = buildRecoveryCardText(
-                      id?.display_name || displayName,
-                      id?.pubkey || '',
-                      issuedRecoveryKey,
-                    );
+                    const text = [
+                      '========================================',
+                      t('unlock.cardHeader'),
+                      '========================================',
+                      t('unlock.cardName', { name: id?.display_name || displayName }),
+                      t('unlock.cardPubkey', { pubkey: id?.pubkey || '' }),
+                      t('unlock.cardTime', {
+                        time: formatDateTime(Math.floor(Date.now() / 1000)),
+                      }),
+                      '',
+                      t('unlock.cardKey', { key: issuedRecoveryKey }),
+                      '',
+                      t('unlock.cardNotesTitle'),
+                      t('unlock.cardNote1'),
+                      t('unlock.cardNote2'),
+                      t('unlock.cardNote3'),
+                    ].join('\n');
                     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
                     await downloadBlobSafely(
                       blob,
@@ -492,7 +500,7 @@ export const UnlockScreen: React.FC<Props> = ({
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  下載救援卡 (.txt)
+                  {t('unlock.downloadCard')}
                 </button>
               </div>
             </div>
@@ -502,7 +510,7 @@ export const UnlockScreen: React.FC<Props> = ({
               onClick={() => onUnlockedRef.current(pendingUnlockedStatus)}
               className="w-full rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold py-3 text-sm transition cursor-pointer"
             >
-              我已妥善保存，進入動態牆
+              {t('unlock.recoveryDone')}
             </button>
           </div>
         )}
@@ -518,7 +526,7 @@ export const UnlockScreen: React.FC<Props> = ({
                 className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-[var(--accent)] bg-[var(--accent)]/10 hover:bg-[var(--accent)]/15 text-[var(--accent)] font-bold py-3 text-sm transition cursor-pointer disabled:opacity-60"
               >
                 <Fingerprint className="w-5 h-5" />
-                使用指紋／人臉辨識快速登入
+                {t('unlock.bioBtn')}
               </button>
             )}
 
@@ -532,7 +540,7 @@ export const UnlockScreen: React.FC<Props> = ({
                   className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 text-xs transition cursor-pointer disabled:opacity-60"
                 >
                   <KeyRound className="w-4 h-4" />
-                  使用已記住的密碼快速登入
+                  {t('unlock.quickSavedBtn')}
                 </button>
                 <button
                   type="button"
@@ -541,9 +549,9 @@ export const UnlockScreen: React.FC<Props> = ({
                     setCaps(getAuthCapabilities());
                     setRememberPassword(false);
                     setEnableBiometric(false);
-                    setNotice('已清除裝置上記住的密碼');
+                    setNotice(t('unlock.savedCleared'));
                   }}
-                  title="清除已記住密碼"
+                  title={t('unlock.clearSavedTitle')}
                   className="p-2.5 rounded-xl border border-[var(--border)] text-[var(--text-muted)] hover:text-red-600 hover:bg-red-500/10 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -555,13 +563,13 @@ export const UnlockScreen: React.FC<Props> = ({
               {!hasIdentity && (
                 <div>
                   <label className="block text-sm font-medium mb-1.5">
-                    幫自己取個暱稱
+                    {t('unlock.nameLabel')}
                   </label>
                   <input
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="例如：阿明、Mia、花蓮山居筆記"
+                    placeholder={t('unlock.namePlaceholder')}
                     className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
                     autoFocus
                   />
@@ -570,7 +578,7 @@ export const UnlockScreen: React.FC<Props> = ({
 
               <div>
                 <label className="block text-sm font-medium mb-1.5">
-                  {hasIdentity ? '輸入你的登入密碼' : '設定登入密碼（保護你的資料）'}
+                  {hasIdentity ? t('unlock.pwLabelUnlock') : t('unlock.pwLabelInit')}
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -578,7 +586,7 @@ export const UnlockScreen: React.FC<Props> = ({
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="請輸入密碼"
+                    placeholder={t('unlock.pwPlaceholder')}
                     className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
                     autoFocus={hasIdentity && !caps.biometricEnabled && !caps.hasSavedPassword}
                   />
@@ -589,7 +597,7 @@ export const UnlockScreen: React.FC<Props> = ({
                 <>
                   <div>
                     <label className="block text-sm font-medium mb-1.5">
-                      再次確認密碼
+                      {t('unlock.confirmPwLabel')}
                     </label>
                     <div className="relative">
                       <KeyRound className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -597,7 +605,7 @@ export const UnlockScreen: React.FC<Props> = ({
                         type="password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="請再次輸入相同密碼"
+                        placeholder={t('unlock.confirmPwPlaceholder')}
                         className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
                       />
                     </div>
@@ -612,36 +620,40 @@ export const UnlockScreen: React.FC<Props> = ({
                     >
                       <span className="flex items-center gap-1.5">
                         <LifeBuoy className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        選填：設定密碼提示與安全問題（推薦）
+                        {t('unlock.optRecoveryToggle')}
                       </span>
                       {showInitRecoveryOpts ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </button>
                     {showInitRecoveryOpts && (
                       <div className="p-3.5 pt-2 border-t border-[var(--border)] space-y-2.5">
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          建立帳號後系統會自動產生一組「緊急救援碼」，你也可以額外加上密碼提示或安全問題作為雙重保障。
+                          {t('unlock.optRecoveryHintDesc')}
                         </p>
                         <div>
-                          <label className="block text-xs font-medium mb-1">密碼提示（選填）</label>
+                          <label className="block text-xs font-medium mb-1">
+                            {t('unlock.hintLabel')}
+                          </label>
                           <input
                             type="text"
                             value={initHint}
                             onChange={(e) => setInitHint(e.target.value)}
-                            placeholder="例如：常用英文名＋出生年（請勿填入密碼本身）"
+                            placeholder={t('unlock.hintPlaceholder')}
                             className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-medium mb-1">安全提示問題（選填）</label>
+                          <label className="block text-xs font-medium mb-1">
+                            {t('unlock.secQLabel')}
+                          </label>
                           <input
                             type="text"
                             value={initQuestion}
                             onChange={(e) => setInitQuestion(e.target.value)}
-                            placeholder="自訂問題，或點下方範本帶入"
+                            placeholder={t('unlock.secQPlaceholder')}
                             className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
                           />
                           <div className="flex flex-wrap gap-1 mt-1.5">
-                            {PRESET_QUESTIONS.map((q) => (
+                            {presetQuestions.map((q) => (
                               <button
                                 key={q}
                                 type="button"
@@ -655,12 +667,14 @@ export const UnlockScreen: React.FC<Props> = ({
                         </div>
                         {initQuestion.trim().length > 0 && (
                           <div>
-                            <label className="block text-xs font-medium mb-1">安全問題答案</label>
+                            <label className="block text-xs font-medium mb-1">
+                              {t('unlock.secALabel')}
+                            </label>
                             <input
                               type="text"
                               value={initAnswer}
                               onChange={(e) => setInitAnswer(e.target.value)}
-                              placeholder="請輸入問題答案（將加密保護）"
+                              placeholder={t('unlock.secAPlaceholder')}
                               className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
                             />
                           </div>
@@ -680,7 +694,7 @@ export const UnlockScreen: React.FC<Props> = ({
                     onChange={(e) => setRememberPassword(e.target.checked)}
                     className="h-4 w-4 accent-[var(--accent)] cursor-pointer shrink-0"
                   />
-                  <span>記住密碼（下次開啟不用重新輸入，自動登入）</span>
+                  <span>{t('unlock.rememberPw')}</span>
                 </label>
 
                 {caps.isMobileApp && (
@@ -699,17 +713,17 @@ export const UnlockScreen: React.FC<Props> = ({
                       />
                       <span className="flex items-center gap-1">
                         <Fingerprint className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                        啟用手機指紋／人臉辨識快速登入
+                        {t('unlock.enableBio')}
                       </span>
                     </label>
                     {caps.biometricStatus === 'none_enrolled' && (
                       <p className="mt-1 pl-6 text-[11px] text-amber-600 dark:text-amber-400">
-                        請先在手機系統「設定 → 密碼與安全性」中新增指紋或人臉資料，即可勾選使用。
+                        {t('unlock.bioNotEnrolled')}
                       </p>
                     )}
                     {caps.biometricStatus === 'unavailable' && (
                       <p className="mt-1 pl-6 text-[11px] text-[var(--text-muted)]">
-                        此手機目前未偵測到可用的指紋或人臉硬體支援。
+                        {t('unlock.bioUnavailable')}
                       </p>
                     )}
                   </div>
@@ -723,10 +737,10 @@ export const UnlockScreen: React.FC<Props> = ({
                 className="w-full rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold py-3 text-sm transition active:scale-[0.99] disabled:opacity-60 cursor-pointer"
               >
                 {loading
-                  ? '正在開啟你的專屬空間…'
+                  ? t('unlock.submitting')
                   : hasIdentity
-                    ? '登入並進入動態牆'
-                    : '開始使用 Hereon'}
+                    ? t('unlock.submitLogin')
+                    : t('unlock.submitInit')}
               </button>
 
               {hasIdentity && (
@@ -736,7 +750,7 @@ export const UnlockScreen: React.FC<Props> = ({
                   className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] py-2.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/8 transition cursor-pointer"
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
-                  忘記密碼？重設或找回登入權限
+                  {t('unlock.forgotBtn')}
                 </button>
               )}
 
@@ -750,7 +764,7 @@ export const UnlockScreen: React.FC<Props> = ({
                 className="w-full flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] py-2.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-muted)] transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
-                我有備份檔，從舊手機／電腦還原資料
+                {t('unlock.restoreEntryBtn')}
               </button>
             </form>
           </div>
@@ -769,14 +783,14 @@ export const UnlockScreen: React.FC<Props> = ({
                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                返回登入
+                {t('unlock.backToLogin')}
               </button>
-              <span className="text-xs font-bold text-[var(--accent)]">忘記密碼救援</span>
+              <span className="text-xs font-bold text-[var(--accent)]">{t('unlock.forgotHeader')}</span>
             </div>
 
             {recoveryInfo?.password_hint && (
               <div className="rounded-2xl border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs space-y-1">
-                <p className="font-semibold text-amber-800 dark:text-amber-300">你先前留下的密碼提示：</p>
+                <p className="font-semibold text-amber-800 dark:text-amber-300">{t('unlock.yourHint')}</p>
                 <p className="text-[var(--text)]">{recoveryInfo.password_hint}</p>
               </div>
             )}
@@ -795,7 +809,7 @@ export const UnlockScreen: React.FC<Props> = ({
                     : 'border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
-                緊急救援碼
+                {t('unlock.methodKey')}
               </button>
               <button
                 type="button"
@@ -809,7 +823,7 @@ export const UnlockScreen: React.FC<Props> = ({
                     : 'border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
-                安全問題
+                {t('unlock.methodSecQ')}
               </button>
               {canBiometricRecover && (
                 <button
@@ -824,7 +838,7 @@ export const UnlockScreen: React.FC<Props> = ({
                       : 'border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
                   }`}
                 >
-                  指紋／人臉
+                  {t('unlock.methodBio')}
                 </button>
               )}
             </div>
@@ -834,7 +848,7 @@ export const UnlockScreen: React.FC<Props> = ({
                 recoveryInfo?.has_recovery_key ? (
                   <div>
                     <label className="block text-xs font-medium mb-1">
-                      輸入建立帳號時保存的緊急救援碼（HRN1-...）
+                      {t('unlock.inputKeyLabel')}
                     </label>
                     <input
                       type="text"
@@ -846,7 +860,7 @@ export const UnlockScreen: React.FC<Props> = ({
                   </div>
                 ) : (
                   <div className="rounded-xl bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-muted)]">
-                    此帳號尚未建立緊急救援碼（可能是舊版本建立的帳號）。請嘗試「安全問題」、備份還原，或下方重新開始。
+                    {t('unlock.noRecoveryKey')}
                   </div>
                 )
               )}
@@ -855,27 +869,29 @@ export const UnlockScreen: React.FC<Props> = ({
                 recoveryInfo?.has_security_question ? (
                   <div className="space-y-2">
                     <div className="rounded-xl bg-[var(--surface-muted)] p-3 text-xs">
-                      <span className="text-[var(--text-muted)] block mb-0.5">安全提示問題：</span>
+                      <span className="text-[var(--text-muted)] block mb-0.5">
+                        {t('unlock.secQDisplayLabel')}
+                      </span>
                       <span className="font-semibold text-[var(--text)]">{recoveryInfo.security_question}</span>
                     </div>
                     <input
                       type="text"
                       value={secAnswerInput}
                       onChange={(e) => setSecAnswerInput(e.target.value)}
-                      placeholder="輸入你的問題答案"
+                      placeholder={t('unlock.secAInputPlaceholder')}
                       className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                 ) : (
                   <div className="rounded-xl bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-muted)]">
-                    此帳號尚未設定安全提示問題，請切換其他救援方式。
+                    {t('unlock.noSecQ')}
                   </div>
                 )
               )}
 
               {forgotMethod === 'biometric' && canBiometricRecover && (
                 <div className="rounded-xl bg-[var(--accent)]/10 border border-[var(--accent)]/30 p-3 text-xs text-[var(--text)]">
-                  設定下方新密碼後點擊按鈕，系統將喚起手機指紋／人臉辨識驗證身分並為你更新登入密碼。
+                  {t('unlock.bioRecoverDesc')}
                 </div>
               )}
 
@@ -888,14 +904,14 @@ export const UnlockScreen: React.FC<Props> = ({
                       type="password"
                       value={recoverNewPw}
                       onChange={(e) => setRecoverNewPw(e.target.value)}
-                      placeholder="設定新登入密碼（至少 4 字元）"
+                      placeholder={t('unlock.newPwPlaceholder')}
                       className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-xs outline-none focus:border-[var(--accent)]"
                     />
                     <input
                       type="password"
                       value={recoverConfirmPw}
                       onChange={(e) => setRecoverConfirmPw(e.target.value)}
-                      placeholder="再次確認新密碼"
+                      placeholder={t('unlock.confirmNewPwPlaceholder')}
                       className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-xs outline-none focus:border-[var(--accent)]"
                     />
                   </div>
@@ -905,10 +921,10 @@ export const UnlockScreen: React.FC<Props> = ({
                     className="w-full rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold py-2.5 text-sm transition cursor-pointer disabled:opacity-60"
                   >
                     {loading
-                      ? '正在驗證並重設密碼…'
+                      ? t('unlock.recovering')
                       : forgotMethod === 'biometric'
-                        ? '驗證指紋／人臉並重設密碼'
-                        : '驗證並重設密碼登入'}
+                        ? t('unlock.recoverBioBtn')
+                        : t('unlock.recoverSubmitBtn')}
                   </button>
                 </>
               )}
@@ -923,7 +939,7 @@ export const UnlockScreen: React.FC<Props> = ({
               className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] py-2 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-muted)] cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              我有 .hereon-backup 備份檔，改用備份還原
+              {t('unlock.switchToRestore')}
             </button>
 
             {/* 最後手段：無任何救援方式時安全重置本機空間 */}
@@ -935,20 +951,20 @@ export const UnlockScreen: React.FC<Props> = ({
               >
                 <span className="flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  以上皆已遺失？清除本機資料重新開始
+                  {t('unlock.dangerToggle')}
                 </span>
                 {showDangerReset ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
               {showDangerReset && (
                 <div className="p-3.5 pt-2 border-t border-red-200 dark:border-red-900/50 space-y-2.5">
                   <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                    由於 Hereon 採用完全無伺服器端對端加密，若未曾保存「緊急救援碼」、「安全問題」或「加密備份檔」，系統無法從任何雲端伺服器取回原私鑰。若要重新啟用此裝置，可清除本機舊資料並建立全新身分（既有貼文、私訊與好友名單將永久移除）。
+                    {t('unlock.dangerDesc')}
                   </p>
                   <input
                     type="text"
                     value={resetConfirmText}
                     onChange={(e) => setResetConfirmText(e.target.value)}
-                    placeholder="請輸入大寫 RESET 以確認清除"
+                    placeholder={t('unlock.dangerPlaceholder')}
                     className="w-full rounded-xl border border-red-300 dark:border-red-800 bg-[var(--surface)] px-3 py-2 text-xs font-mono outline-none"
                   />
                   <button
@@ -957,7 +973,7 @@ export const UnlockScreen: React.FC<Props> = ({
                     onClick={handleResetIdentityConfirm}
                     className="w-full rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold py-2 text-xs cursor-pointer disabled:opacity-45"
                   >
-                    {loading ? '清除中…' : '確認清除本機資料並重新建立帳號'}
+                    {loading ? t('unlock.resetting') : t('unlock.dangerSubmit')}
                   </button>
                 </div>
               )}
@@ -969,24 +985,32 @@ export const UnlockScreen: React.FC<Props> = ({
           <form onSubmit={handleRestore} className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-1.5">
-                選擇 .hereon-backup 備份檔案
+                {t('unlock.restoreFileLabel')}
               </label>
-              <input
-                type="file"
-                accept=".hereon-backup"
-                onChange={(e) => setBackupFile(e.target.files?.[0] || null)}
-                className="w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--surface-muted)] file:px-3 file:py-2 file:text-xs file:font-medium"
-              />
+              <label className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm cursor-pointer">
+                <span className="shrink-0 rounded-lg bg-[var(--surface-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text)]">
+                  {t('common.chooseFile')}
+                </span>
+                <span className="truncate text-xs text-[var(--text-muted)]">
+                  {backupFile ? backupFile.name : t('common.noFileChosen')}
+                </span>
+                <input
+                  type="file"
+                  accept=".hereon-backup"
+                  onChange={(e) => setBackupFile(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+              </label>
             </div>
             <div>
               <label className="block text-sm font-medium mb-1.5">
-                備份檔案解密密碼
+                {t('unlock.restorePwLabel')}
               </label>
               <input
                 type="password"
                 value={backupPassword}
                 onChange={(e) => setBackupPassword(e.target.value)}
-                placeholder="匯出備份時設定的密碼"
+                placeholder={t('unlock.restorePwPlaceholder')}
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
               />
             </div>
@@ -996,14 +1020,14 @@ export const UnlockScreen: React.FC<Props> = ({
                 onClick={() => setScreenMode('main')}
                 className="flex-1 rounded-xl border border-[var(--border)] py-2.5 text-sm font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
               >
-                返回
+                {t('common.back')}
               </button>
               <button
                 type="submit"
                 disabled={loading}
                 className="flex-1 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold py-2.5 text-sm cursor-pointer disabled:opacity-60"
               >
-                {loading ? '還原中…' : '驗證並還原'}
+                {loading ? t('unlock.restoring') : t('unlock.restoreSubmit')}
               </button>
             </div>
           </form>

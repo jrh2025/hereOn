@@ -33,9 +33,13 @@
    - 以 Ed25519 金鑰對取代帳號密碼，本機私鑰使用 **Argon2id + XChaCha20-Poly1305** 加密保護。
    - **多槽位離線忘記密碼救援機制**：支援建立身分時自動產生 24 碼「緊急救援碼（`HRN1-...`）」並可下載離線救援卡、可選設「安全提示問題與答案」及「密碼提示」、手機版支援「指紋／人臉辨識」重設密碼，並保留 `.hereon-backup` 備份還原與輸入 `RESET` 安全重置本機空間，在不依賴任何中央伺服器的前提下重設登入密碼並完整保留原公鑰、好友與貼文。
    - 所有貼文（含全部多媒體 SHA-256 雜湊）、留言、表情回饋與刪文墓碑皆附有 Ed25519 數位簽章，前端可直接展開檢視密碼學證明。
-5. **手機獨立運行（免開電腦）與電腦通用**：
+5. **手機獨立運行（免開電腦）與四國語言支援**：
    - **獨立 Android 原生 App（`mobile/android` + `crates/hereon-android`）**：透過 Rust JNI 將完整 P2P 節點與資料庫直接內嵌於手機前景服務，外出完全不需要電腦即可獨立發佈圖文影音、加好友與使用本機推薦演算法。
    - **電腦可攜節點 + 區網 PWA**：單一執行檔 `hereon-node` 內嵌 PWA 前端，並保留同區網 QR Code 配對模式供多裝置共享存取。
+   - **全端四國語言（i18n）**：內建 **繁體中文（`zh-TW`）**、**English（`en`）**、**日本語（`ja`）** 與 **简体中文（`zh-CN`）** 即時切換，涵蓋前端介面、結構化白箱推薦理由與 Android 原生啟動頁／前景通知。
+6. **一對一端到端私訊與本機安全護欄**：
+   - 支援與好友點對點收發圖文影音私訊、已讀回報、單則刪除（發送方刪除可同步通知對方收回）與一鍵清空本機對話，並透過 `dm_tombstones` 防止重連同步復活。
+   - 內建本機 HTTP 安全護欄：防 DNS Rebinding（`Host` 驗證）、防 CSRF（`Sec-Fetch-Site`、`Origin`、`Referer` 與 `X-HereOn-CSRF`）、`subtle` 常數時間 Token 比對，以及 `zeroize` 衍生金鑰與執行期私鑰記憶體自動清零。
 
 ---
 
@@ -44,27 +48,31 @@
 ```text
 HereOn/
 ├── Cargo.toml                        # Rust Workspace 設定
+├── .github/workflows/
+│   ├── ci.yml                        # PR 自動化品質檢查（tsc/build、i18n 檢查、Clippy -D warnings、測試）
+│   └── release.yml                   # 跨平台執行檔與 Android APK 自動建置與發佈
 ├── crates/
 │   ├── hereon-core/                  # 純 Rust 核心引擎（零 UI 依賴，可複用於原生 FFI）
 │   │   └── src/
-│   │       ├── crypto.rs             # Ed25519 簽章/驗簽（貼文/邀請/探索廣播）、Argon2id + XChaCha20-Poly1305、SHA-256
-│   │       ├── db.rs                 # SQLite WAL、FTS5 中文 trigram、好友邀請關係與 .hereon-backup 備份
+│   │       ├── crypto.rs             # Ed25519 簽章/驗簽、Argon2id + XChaCha20-Poly1305、常數時間比對與 zeroize 清零
+│   │       ├── db.rs                 # SQLite WAL、FTS5 中文 trigram、私訊墓碑與 .hereon-backup 備份
 │   │       ├── discovery.rs          # 零伺服器 UDP Multicast/Broadcast 區網自動探索（「附近在線的人」）
 │   │       ├── feed.rs               # EphemeralStore 記憶體生命週期與純時間軸組合引擎
 │   │       ├── models.rs             # 資料結構、好友邀請狀態、推薦興趣模型與 PeerTicket
-│   │       ├── p2p.rs                # iroh 1.6.0 QUIC P2P 握手、二跳公開探索與墓碑廣播
-│   │       └── recommender.rs        # 本機白箱推薦引擎（繁中 N-gram 關鍵字與透明理由計算）
+│   │       ├── p2p.rs                # iroh 1.6.0 QUIC P2P 握手、二跳公開探索、私訊與刪除墓碑廣播
+│   │       └── recommender.rs        # 本機白箱推薦引擎（繁中 N-gram／日文片假名與結構化理由計算）
 │   ├── hereon-android/               # Rust JNI & C-ABI 橋接庫（供手機獨立內嵌運行）
 │   └── hereon-node/                  # 單檔節點伺服器與嵌入式啟動庫（Axum + SSE + rust-embed）
 │       └── src/
-│           ├── api.rs                # REST API、推薦引擎端點、Range 影音串流
+│           ├── api.rs                # REST API、防 DNS Rebinding / CSRF 護欄、Range 影音串流與區網配對驗證
 │           ├── assets.rs             # 內嵌編譯後的 web/dist
 │           ├── lib.rs                # 嵌入式節點啟動介面（Desktop/Android 共用）
 │           └── main.rs               # Desktop CLI 入口與優雅關閉
 ├── mobile/
-│   └── android/                      # Android Kotlin/Gradle 獨立 App（前景服務 + WebView）
-├── web/                              # 響應式 PWA 前端（Vite + React + TypeScript + Tailwind）
+│   └── android/                      # Android Kotlin/Gradle 獨立 App（四語 strings.xml、前景服務 + WebView）
+├── web/                              # 響應式 PWA 前端（Vite + React + TypeScript + Tailwind + 四語 i18n）
 └── scripts/
+    ├── check-i18n.mjs                # 四語字典／佔位符／Android 字串與隱藏檔案按鈕完整性驗證
     ├── demo-two-nodes.ps1            # Windows 本機雙節點實機 P2P 驗證腳本
     └── build-android.ps1             # Android NDK .so 編譯與 APK 打包腳本
 ```
@@ -154,7 +162,13 @@ HereOn 內建完整的 AI 代理控制介面，讓外部 AI 助手可在使用�
 ## 測試與驗證
 
 ```powershell
+# 前端型別、建置與四語完整性檢查
+cd web; npx tsc --noEmit; npm run build; cd ..
+node scripts/check-i18n.mjs
+
+# Rust 嚴格 Clippy 與完整測試
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -- --nocapture
 ```
 
-測試涵蓋：Argon2id/XChaCha20-Poly1305 金鑰保護、貼文與多媒體雜湊防竄改驗證、繁體中文 FTS5 Trigram 全文檢索、多對多分圈與透明規則、`.hereon-backup` 加密備份與還原，以及**雙 `iroh::Endpoint` 真實 QUIC P2P 連線同步、嚴格模式離線清空與簽章刪文墓碑測試**。
+測試涵蓋：Argon2id/XChaCha20-Poly1305 金鑰保護與 `zeroize` 記憶體清零、`subtle` 常數時間 Token 比對、本機 API 防 DNS Rebinding 與 CSRF 中介層驗證、貼文與多媒體雜湊防竄改驗證、繁體中文 FTS5 Trigram 全文檢索、私訊刪除墓碑防同步復活與清空對話、多對多分圈與透明規則、`.hereon-backup` 加密備份與還原，以及**雙 `iroh::Endpoint` 真實 QUIC P2P 連線同步、嚴格模式離線清空與簽章刪文墓碑測試**。

@@ -20,7 +20,8 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { api, formatRelativeTime, shortPubkey } from '../api';
+import { api, shortPubkey } from '../api';
+import { useI18n } from '../i18n';
 import { isImageCompressionEnabled, prepareFilesForUpload } from '../mediaUtils';
 import type { FeedItem, InteractionSignal } from '../types';
 import { Avatar } from './Avatar';
@@ -63,6 +64,7 @@ export const PostCard: React.FC<Props> = ({
   showRecommendReasons = false,
   onOpenAuthor,
 }) => {
+  const { t, formatRelativeTime, translateCircle, translateReason } = useI18n();
   const {
     post,
     comments,
@@ -73,6 +75,7 @@ export const PostCard: React.FC<Props> = ({
     author_circles,
     display_author_name,
     recommendation_reasons = [],
+    recommendation_reason_items = [],
     is_public_discovery = false,
     reach_count,
     comment_reactions = {},
@@ -238,7 +241,7 @@ export const PostCard: React.FC<Props> = ({
       setShowComments(true);
       onRefresh();
     } catch (err) {
-      setCommentError(err instanceof Error ? err.message : '送出留言失敗');
+      setCommentError(err instanceof Error ? err.message : t('post.commentFailed'));
     } finally {
       setSubmittingComment(false);
       setCommentProgress(null);
@@ -249,7 +252,7 @@ export const PostCard: React.FC<Props> = ({
     e.preventDefault();
     setEditPostError(null);
     if (!editPostText.trim() && post.media.length === 0) {
-      setEditPostError('貼文內容不可為空');
+      setEditPostError(t('post.editEmptyError'));
       return;
     }
     setSavingPostEdit(true);
@@ -258,7 +261,7 @@ export const PostCard: React.FC<Props> = ({
       setIsEditingPost(false);
       onRefresh();
     } catch (err) {
-      setEditPostError(err instanceof Error ? err.message : '儲存變更失敗');
+      setEditPostError(err instanceof Error ? err.message : t('post.editSaveError'));
     } finally {
       setSavingPostEdit(false);
     }
@@ -278,7 +281,7 @@ export const PostCard: React.FC<Props> = ({
   };
 
   const handleDeleteComment = async (commentId: string) => {
-    if (!confirm('確定要刪除這則留言嗎？好友畫面上也會同步移除。')) {
+    if (!confirm(t('post.deleteCommentConfirm'))) {
       return;
     }
     setDeletingCommentId(commentId);
@@ -305,7 +308,7 @@ export const PostCard: React.FC<Props> = ({
   };
 
   const handleDelete = async () => {
-    if (!confirm('確定要刪除這則貼文嗎？好友畫面上也會同步移除。')) {
+    if (!confirm(t('post.deletePostConfirm'))) {
       return;
     }
     setDeleting(true);
@@ -322,7 +325,7 @@ export const PostCard: React.FC<Props> = ({
       return (
         <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
           <HardDrive className="w-3 h-3" />
-          我發佈的
+          {t('post.sourceLocal')}
         </span>
       );
     }
@@ -330,14 +333,14 @@ export const PostCard: React.FC<Props> = ({
       return (
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
           <Wifi className="w-3 h-3" />
-          {author_online ? '即時連線中' : '即時動態'}
+          {author_online ? t('post.sourceOnline') : t('post.sourceEphemeral')}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
         <Sparkles className="w-3 h-3" />
-        已保存
+        {t('post.sourceCached')}
       </span>
     );
   };
@@ -353,28 +356,41 @@ export const PostCard: React.FC<Props> = ({
         {pinned_by_rule && (
           <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full bg-amber-500/12 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
             <Pin className="w-3 h-3" />
-            依你設定的規則「{pinned_by_rule}」置頂
+            {t('post.pinnedByRule', { rule: pinned_by_rule })}
           </div>
         )}
 
-        {(is_public_discovery || post.visibility === 'public' || (showRecommendReasons && recommendation_reasons.length > 0)) && (
+        {(is_public_discovery ||
+          post.visibility === 'public' ||
+          (showRecommendReasons &&
+            (recommendation_reason_items.length > 0 || recommendation_reasons.length > 0))) && (
           <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
             {(is_public_discovery || post.visibility === 'public') && (
               <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
                 <Globe className="w-3 h-3" />
-                {is_public_discovery ? '朋友的朋友分享' : '公開分享'}
+                {is_public_discovery ? t('post.publicDiscoveryBadge') : t('post.publicBadge')}
               </span>
             )}
             {showRecommendReasons &&
-              recommendation_reasons.map((reason, idx) => (
-                <span
-                  key={`${reason}-${idx}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/12 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]"
-                >
-                  <Sparkles className="w-3 h-3" />
-                  {reason}
-                </span>
-              ))}
+              (recommendation_reason_items.length > 0
+                ? recommendation_reason_items.map((r, idx) => (
+                    <span
+                      key={`${r.code}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/12 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      {translateReason(r.param ?? '', r)}
+                    </span>
+                  ))
+                : recommendation_reasons.map((reason, idx) => (
+                    <span
+                      key={`${reason}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/12 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      {translateReason(reason)}
+                    </span>
+                  )))}
           </div>
         )}
 
@@ -384,7 +400,11 @@ export const PostCard: React.FC<Props> = ({
               type="button"
               onClick={() => onOpenAuthor?.(post.author_pubkey)}
               className="shrink-0 cursor-pointer hover:opacity-85 transition"
-              title={isSelf ? '查看關於我' : `查看 ${display_author_name} 的全部貼文`}
+              title={
+                isSelf
+                  ? t('post.viewAboutMe')
+                  : t('post.viewAuthorPosts', { name: display_author_name })
+              }
             >
               <Avatar name={display_author_name} avatarMediaId={authorAvatarId} />
             </button>
@@ -394,7 +414,11 @@ export const PostCard: React.FC<Props> = ({
                   type="button"
                   onClick={() => onOpenAuthor?.(post.author_pubkey)}
                   className="font-bold text-sm sm:text-base truncate hover:text-[var(--accent)] cursor-pointer transition text-left"
-                  title={isSelf ? '查看關於我' : `查看 ${display_author_name} 的全部貼文`}
+                  title={
+                    isSelf
+                      ? t('post.viewAboutMe')
+                      : t('post.viewAuthorPosts', { name: display_author_name })
+                  }
                 >
                   {display_author_name}
                 </button>
@@ -402,10 +426,10 @@ export const PostCard: React.FC<Props> = ({
                 {isSelf && (
                   <span
                     className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]"
-                    title="已觸及（看過這則貼文）的好友人數"
+                    title={t('post.reachTitle')}
                   >
                     <Eye className="w-3 h-3 text-[var(--accent)]" />
-                    已觸及 {reach_count ?? 0} 人
+                    {t('post.reachCount', { count: reach_count ?? 0 })}
                   </span>
                 )}
                 {author_circles.map((c) => (
@@ -413,7 +437,7 @@ export const PostCard: React.FC<Props> = ({
                     key={c}
                     className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]"
                   >
-                    {c}
+                    {translateCircle(c)}
                   </span>
                 ))}
               </div>
@@ -421,7 +445,9 @@ export const PostCard: React.FC<Props> = ({
                 <time dateTime={new Date(post.created_at * 1000).toISOString()}>
                   {formatRelativeTime(post.created_at)}
                 </time>
-                {post.updated_at && post.updated_at > post.created_at && <span>· 已編輯</span>}
+                {post.updated_at && post.updated_at > post.created_at && (
+                  <span>{t('post.edited')}</span>
+                )}
                 <span>·</span>
                 <button
                   type="button"
@@ -435,12 +461,12 @@ export const PostCard: React.FC<Props> = ({
                   {verified ? (
                     <>
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      本人發佈
+                      {t('post.verified')}
                     </>
                   ) : (
                     <>
                       <ShieldAlert className="w-3.5 h-3.5" />
-                      內容驗證異常
+                      {t('post.unverified')}
                     </>
                   )}
                 </button>
@@ -458,7 +484,7 @@ export const PostCard: React.FC<Props> = ({
                   setEditPostError(null);
                   setIsEditingPost((v) => !v);
                 }}
-                title="編輯貼文"
+                title={t('post.editPost')}
                 className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] transition cursor-pointer"
               >
                 <Pencil className="w-4 h-4" />
@@ -467,7 +493,7 @@ export const PostCard: React.FC<Props> = ({
                 type="button"
                 disabled={deleting}
                 onClick={handleDelete}
-                title="刪除貼文"
+                title={t('post.deletePost')}
                 className="p-2 rounded-xl text-[var(--text-muted)] hover:text-red-600 hover:bg-red-500/10 transition cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
@@ -478,9 +504,9 @@ export const PostCard: React.FC<Props> = ({
 
         {showProof && (
           <div className="mt-3 rounded-2xl bg-[var(--surface-muted)] p-3 text-[11px] font-mono text-[var(--text-muted)] space-y-1 break-all">
-            <div>作者識別碼：{post.author_pubkey}</div>
-            <div>貼文編號：{post.post_id}</div>
-            <div>驗證章戳：{post.signature.slice(0, 48)}…</div>
+            <div>{t('post.proofAuthor', { pubkey: post.author_pubkey })}</div>
+            <div>{t('post.proofId', { id: post.post_id })}</div>
+            <div>{t('post.proofSig', { sig: post.signature.slice(0, 48) })}</div>
           </div>
         )}
 
@@ -491,7 +517,7 @@ export const PostCard: React.FC<Props> = ({
               onChange={(e) => setEditPostText(e.target.value)}
               rows={3}
               className="w-full rounded-2xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm sm:text-base outline-none focus:border-[var(--accent)] leading-relaxed"
-              placeholder="修改貼文內容…"
+              placeholder={t('post.editPlaceholder')}
             />
             {editPostError && (
               <p className="text-xs text-red-600 dark:text-red-400">{editPostError}</p>
@@ -511,12 +537,12 @@ export const PostCard: React.FC<Props> = ({
                 {editPostVisibility === 'public' ? (
                   <>
                     <Globe className="w-3.5 h-3.5" />
-                    <span>公開分享</span>
+                    <span>{t('composer.visibilityPublic')}</span>
                   </>
                 ) : (
                   <>
                     <Lock className="w-3.5 h-3.5" />
-                    <span>只給好友看</span>
+                    <span>{t('composer.visibilityFriends')}</span>
                   </>
                 )}
               </button>
@@ -526,7 +552,7 @@ export const PostCard: React.FC<Props> = ({
                   onClick={() => setIsEditingPost(false)}
                   className="rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] cursor-pointer"
                 >
-                  取消
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -534,7 +560,7 @@ export const PostCard: React.FC<Props> = ({
                   className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] text-white px-3.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-3.5 h-3.5" />
-                  {savingPostEdit ? '儲存中…' : '儲存'}
+                  {savingPostEdit ? t('common.saving') : t('common.save')}
                 </button>
               </div>
             </div>
@@ -596,11 +622,11 @@ export const PostCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => requestVideoFullscreen(videoRefs.current[m.media_id])}
-                      title="全螢幕播放影片"
+                      title={t('post.fullscreenTitle')}
                       className="inline-flex items-center gap-1 rounded-full bg-black/65 hover:bg-black/85 text-white px-2.5 py-1 text-[11px] font-medium absolute top-2 right-2 cursor-pointer transition"
                     >
                       <Maximize2 className="w-3 h-3" />
-                      <span>全螢幕</span>
+                      <span>{t('post.fullscreen')}</span>
                     </button>
                   </div>
                 );
@@ -628,7 +654,7 @@ export const PostCard: React.FC<Props> = ({
         )}
 
         <footer className="mt-4 pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" title="每則貼文可選擇一種心情圖示，再點一次可取消">
+          <div className="flex flex-wrap items-center gap-1.5" title={t('post.reactionTitle')}>
             {reactionCounts.map(({ emoji, count, iReacted }) => (
               <button
                 key={emoji}
@@ -651,11 +677,11 @@ export const PostCard: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleNotInterested}
-                title="減少這類貼文與作者的推薦"
+                title={t('post.notInterestedTitle')}
                 className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:bg-[var(--surface-muted)] cursor-pointer transition"
               >
                 <EyeOff className="w-3.5 h-3.5" />
-                <span>減少推薦</span>
+                <span>{t('post.notInterested')}</span>
               </button>
             )}
             <button
@@ -664,7 +690,9 @@ export const PostCard: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-muted)] cursor-pointer transition"
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              <span>留言 {comments.length > 0 ? `(${comments.length})` : ''}</span>
+              <span>
+                {t('post.commentsBtn')} {comments.length > 0 ? `(${comments.length})` : ''}
+              </span>
             </button>
           </div>
         </footer>
@@ -689,7 +717,7 @@ export const PostCard: React.FC<Props> = ({
                       </span>
                       <span className="text-[11px] text-[var(--text-muted)] shrink-0">
                         {formatRelativeTime(c.created_at)}
-                        {c.updated_at && c.updated_at > c.created_at ? ' · 已編輯' : ''}
+                        {c.updated_at && c.updated_at > c.created_at ? t('post.commentEdited') : ''}
                       </span>
                     </div>
                     {isCommentAuthor && !isEditingThis && (
@@ -700,7 +728,7 @@ export const PostCard: React.FC<Props> = ({
                             setEditingCommentId(c.comment_id);
                             setEditCommentText(c.content_text);
                           }}
-                          title="編輯留言"
+                          title={t('post.editComment')}
                           className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -709,7 +737,7 @@ export const PostCard: React.FC<Props> = ({
                           type="button"
                           disabled={deletingCommentId === c.comment_id}
                           onClick={() => handleDeleteComment(c.comment_id)}
-                          title="刪除留言"
+                          title={t('post.deleteComment')}
                           className="p-1 rounded-lg text-[var(--text-muted)] hover:text-red-600 hover:bg-red-500/10 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -735,7 +763,7 @@ export const PostCard: React.FC<Props> = ({
                           }}
                           className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--text-muted)] cursor-pointer"
                         >
-                          取消
+                          {t('common.cancel')}
                         </button>
                         <button
                           type="button"
@@ -743,7 +771,7 @@ export const PostCard: React.FC<Props> = ({
                           onClick={() => handleSaveCommentEdit(c.comment_id)}
                           className="rounded-lg bg-[var(--accent)] text-white px-3 py-1 text-xs font-semibold cursor-pointer disabled:opacity-50"
                         >
-                          {savingCommentEdit ? '儲存中…' : '儲存'}
+                          {savingCommentEdit ? t('common.saving') : t('common.save')}
                         </button>
                       </div>
                     </div>
@@ -793,11 +821,11 @@ export const PostCard: React.FC<Props> = ({
                                 onClick={() =>
                                   requestVideoFullscreen(videoRefs.current[`c-${m.media_id}`])
                                 }
-                                title="全螢幕播放"
+                                title={t('post.fullscreenTitle')}
                                 className="inline-flex items-center gap-1 rounded-full bg-black/65 text-white px-2 py-0.5 text-[10px] font-medium absolute top-1.5 right-1.5 cursor-pointer"
                               >
                                 <Maximize2 className="w-3 h-3" />
-                                <span>全螢幕</span>
+                                <span>{t('post.fullscreen')}</span>
                               </button>
                             </div>
                           );
@@ -878,7 +906,7 @@ export const PostCard: React.FC<Props> = ({
               {commentProgress !== null && (
                 <div className="space-y-1">
                   <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
-                    <span>正在上傳留言附件…</span>
+                    <span>{t('post.commentUploading')}</span>
                     <span>{commentProgress}%</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
@@ -895,11 +923,11 @@ export const PostCard: React.FC<Props> = ({
                   type="text"
                   value={commentText}
                   onChange={(e) => setCommentText(e.target.value)}
-                  placeholder="寫下留言…貼上網址也會自動變超連結"
+                  placeholder={t('post.commentPlaceholder')}
                   className="flex-1 min-w-[180px] rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs sm:text-sm outline-none focus:border-[var(--accent)]"
                 />
                 <label
-                  title="在留言附加相片"
+                  title={t('post.commentAttachPhoto')}
                   className="inline-flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-xs text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer transition"
                 >
                   <ImagePlus className="w-4 h-4" />
@@ -915,7 +943,7 @@ export const PostCard: React.FC<Props> = ({
                   />
                 </label>
                 <label
-                  title="在留言附加影片"
+                  title={t('post.commentAttachVideo')}
                   className="inline-flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-xs text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer transition"
                 >
                   <Video className="w-4 h-4" />
@@ -935,7 +963,7 @@ export const PostCard: React.FC<Props> = ({
                   disabled={submittingComment || (!commentText.trim() && commentFiles.length === 0)}
                   className="rounded-xl bg-[var(--accent)] text-white px-3.5 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  {submittingComment ? '送出中…' : '送出'}
+                  {submittingComment ? t('post.sending') : t('post.send')}
                 </button>
               </div>
             </form>
@@ -957,7 +985,7 @@ export const PostCard: React.FC<Props> = ({
           </button>
           <img
             src={lightboxSrc}
-            alt="預覽圖片"
+            alt={t('post.imagePreviewAlt')}
             className="max-w-full max-h-[90vh] rounded-2xl object-contain"
           />
         </div>

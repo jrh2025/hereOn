@@ -14,6 +14,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { api } from '../api';
+import { useI18n } from '../i18n';
+import type { TranslationKey } from '../i18n';
 import type { FeedItem, PeerWithStatus, ProfileDetails } from '../types';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
@@ -36,16 +38,16 @@ type EditableTextFieldKey = Exclude<
 
 const PUBLIC_PROFILE_FIELDS: {
   key: EditableTextFieldKey;
-  label: string;
+  labelKey: TranslationKey;
   icon: React.FC<{ className?: string }>;
 }[] = [
-  { key: 'bio', label: '個人簡介', icon: User },
-  { key: 'location', label: '所在地', icon: MapPin },
-  { key: 'birthday', label: '生日', icon: Cake },
-  { key: 'occupation', label: '職業／專長', icon: Briefcase },
-  { key: 'interests', label: '興趣喜好', icon: Heart },
-  { key: 'website', label: '個人網站', icon: Link2 },
-  { key: 'contact', label: '聯絡方式', icon: Phone },
+  { key: 'bio', labelKey: 'friendProfile.fieldBio', icon: User },
+  { key: 'location', labelKey: 'friendProfile.fieldLocation', icon: MapPin },
+  { key: 'birthday', labelKey: 'friendProfile.fieldBirthday', icon: Cake },
+  { key: 'occupation', labelKey: 'friendProfile.fieldOccupation', icon: Briefcase },
+  { key: 'interests', labelKey: 'friendProfile.fieldInterests', icon: Heart },
+  { key: 'website', labelKey: 'friendProfile.fieldWebsite', icon: Link2 },
+  { key: 'contact', labelKey: 'friendProfile.fieldContact', icon: Phone },
 ];
 
 export const FriendProfilePanel: React.FC<Props> = ({
@@ -58,6 +60,7 @@ export const FriendProfilePanel: React.FC<Props> = ({
   onOpenAuthor,
   onOpenChat,
 }) => {
+  const { t, translateCircle } = useI18n();
   const { peer, status } = peerItem;
   const [posts, setPosts] = useState<FeedItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -90,13 +93,13 @@ export const FriendProfilePanel: React.FC<Props> = ({
       const st = await api.syncPeer(peer.peer_pubkey);
       onToast(
         st.online
-          ? `已和「${peer.alias}」同步最新資料與所有貼文`
-          : `「${peer.alias}」目前不在線上，以下顯示已保留的動態`,
+          ? t('friendProfile.syncedToast', { name: peer.alias })
+          : t('friendProfile.offlineToast', { name: peer.alias }),
       );
       onRefreshParent();
       await loadFriendFeed();
     } catch {
-      onToast(`「${peer.alias}」目前離線，先顯示目前已同步的貼文`);
+      onToast(t('friendProfile.offlineFallbackToast', { name: peer.alias }));
     } finally {
       setSyncing(false);
     }
@@ -119,7 +122,7 @@ export const FriendProfilePanel: React.FC<Props> = ({
           className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer transition"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>返回上一頁</span>
+          <span>{t('friendProfile.back')}</span>
         </button>
 
         <div className="flex items-center gap-2">
@@ -130,7 +133,7 @@ export const FriendProfilePanel: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)] text-[var(--accent)] bg-[var(--accent)]/10 hover:bg-[var(--accent)]/15 px-3.5 py-2 text-xs font-semibold cursor-pointer transition"
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>傳送私訊</span>
+              <span>{t('friendProfile.sendDm')}</span>
             </button>
           )}
           <button
@@ -140,7 +143,7 @@ export const FriendProfilePanel: React.FC<Props> = ({
             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-60 transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            <span>{syncing ? '同步中…' : '立即同步好友動態'}</span>
+            <span>{syncing ? t('friendProfile.syncing') : t('friendProfile.syncBtn')}</span>
           </button>
         </div>
       </div>
@@ -151,7 +154,7 @@ export const FriendProfilePanel: React.FC<Props> = ({
           {profile?.cover_media_id && (
             <img
               src={`/api/media/${encodeURIComponent(profile.cover_media_id)}`}
-              alt={`${peer.alias} 的封面`}
+              alt={t('friendProfile.coverAlt', { name: peer.alias })}
               className="w-full h-full object-cover"
             />
           )}
@@ -171,12 +174,12 @@ export const FriendProfilePanel: React.FC<Props> = ({
                 {status.online ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                     <Wifi className="w-3 h-3" />
-                    在線上
+                    {t('common.online')}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[11px] text-[var(--text-muted)]">
                     <WifiOff className="w-3 h-3" />
-                    目前離線
+                    {t('common.offline')}
                   </span>
                 )}
               </div>
@@ -188,7 +191,7 @@ export const FriendProfilePanel: React.FC<Props> = ({
                       key={c}
                       className="rounded-full border border-[var(--border)] px-2.5 py-0.5 text-[11px] text-[var(--text-muted)]"
                     >
-                      {c}
+                      {translateCircle(c)}
                     </span>
                   ))}
                 </div>
@@ -197,10 +200,12 @@ export const FriendProfilePanel: React.FC<Props> = ({
           </div>
 
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-2.5">
-            <h2 className="text-xs font-bold text-[var(--text-muted)]">關於 {peer.alias}</h2>
+            <h2 className="text-xs font-bold text-[var(--text-muted)]">
+              {t('friendProfile.aboutTitle', { name: peer.alias })}
+            </h2>
             {visibleProfileItems.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)]">
-                對方尚未公開其他個人資料，或需要等對方上線同步一次資料。
+                {t('friendProfile.noPublicInfo')}
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -211,7 +216,9 @@ export const FriendProfilePanel: React.FC<Props> = ({
                     <div key={cfg.key} className="flex items-start gap-2.5 text-sm">
                       <Icon className="w-4 h-4 text-[var(--accent)] mt-0.5 shrink-0" />
                       <div className="min-w-0">
-                        <p className="text-[11px] font-medium text-[var(--text-muted)]">{cfg.label}</p>
+                        <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                          {t(cfg.labelKey)}
+                        </p>
                         {cfg.key === 'website' && /^https?:\/\//i.test(val) ? (
                           <a
                             href={val}
@@ -238,19 +245,21 @@ export const FriendProfilePanel: React.FC<Props> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h2 className="font-bold text-base">
-            {peer.alias} 的所有貼文（{posts.length}）
+            {t('friendProfile.postsTitle', { name: peer.alias, count: posts.length })}
           </h2>
         </div>
 
         {loading ? (
           <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-xs text-[var(--text-muted)]">
-            正在載入 {peer.alias} 的所有貼文…
+            {t('friendProfile.loadingPosts', { name: peer.alias })}
           </div>
         ) : posts.length === 0 ? (
           <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center space-y-2">
-            <p className="text-sm font-semibold">目前還沒有看到「{peer.alias}」的貼文</p>
+            <p className="text-sm font-semibold">
+              {t('friendProfile.noPostsTitle', { name: peer.alias })}
+            </p>
             <p className="text-xs text-[var(--text-muted)]">
-              對方可能尚未發佈貼文，或目前剛好離線中；可點右上角「立即同步好友動態」重新抓取。
+              {t('friendProfile.noPostsDesc')}
             </p>
           </div>
         ) : (

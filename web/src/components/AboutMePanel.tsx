@@ -17,6 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { api } from '../api';
+import { useI18n, type TranslationKey } from '../i18n';
 import { compressImageFile } from '../mediaUtils';
 import type { IdentityInfo, ProfileDetails } from '../types';
 import { Avatar } from './Avatar';
@@ -34,52 +35,52 @@ type EditableTextFieldKey = Exclude<
 
 const FIELD_CONFIG: {
   key: EditableTextFieldKey;
-  label: string;
-  placeholder: string;
+  labelKey: TranslationKey;
+  placeholderKey: TranslationKey;
   multiline?: boolean;
   icon: React.FC<{ className?: string }>;
 }[] = [
   {
     key: 'bio',
-    label: '個人簡介',
-    placeholder: '簡單介紹一下自己、最近的生活步調或想跟朋友分享的話…',
+    labelKey: 'about.bioLabel',
+    placeholderKey: 'about.bioPlaceholder',
     multiline: true,
     icon: User,
   },
   {
     key: 'location',
-    label: '所在城市／地區',
-    placeholder: '例如：台北市、花蓮、東京',
+    labelKey: 'about.locationLabel',
+    placeholderKey: 'about.locationPlaceholder',
     icon: MapPin,
   },
   {
     key: 'birthday',
-    label: '生日',
-    placeholder: '例如：1996-05-20 或 5 月 20 日',
+    labelKey: 'about.birthdayLabel',
+    placeholderKey: 'about.birthdayPlaceholder',
     icon: Cake,
   },
   {
     key: 'occupation',
-    label: '職業／專長',
-    placeholder: '例如：平面設計、咖啡烘焙、軟體工程',
+    labelKey: 'about.occupationLabel',
+    placeholderKey: 'about.occupationPlaceholder',
     icon: Briefcase,
   },
   {
     key: 'interests',
-    label: '興趣與喜好',
-    placeholder: '例如：登山、底片攝影、手沖咖啡、毛小孩',
+    labelKey: 'about.interestsLabel',
+    placeholderKey: 'about.interestsPlaceholder',
     icon: Heart,
   },
   {
     key: 'website',
-    label: '個人網站／作品集',
-    placeholder: '例如：https://...',
+    labelKey: 'about.websiteLabel',
+    placeholderKey: 'about.websitePlaceholder',
     icon: Link2,
   },
   {
     key: 'contact',
-    label: '其他聯絡方式',
-    placeholder: '例如：Email 或常用聯絡帳號',
+    labelKey: 'about.contactLabel',
+    placeholderKey: 'about.contactPlaceholder',
     icon: Phone,
   },
 ];
@@ -104,6 +105,7 @@ export const AboutMePanel: React.FC<Props> = ({
   onProfileUpdated,
   onToast,
 }) => {
+  const { t } = useI18n();
   const [displayName, setDisplayName] = useState(identity.display_name);
   const [profile, setProfile] = useState<ProfileDetails>(() => buildInitialProfile(identity));
   const [previewMode, setPreviewMode] = useState(false);
@@ -142,9 +144,9 @@ export const AboutMePanel: React.FC<Props> = ({
       });
       const updated = await api.uploadAvatar(processed, (pct) => setMediaProgress(pct));
       onProfileUpdated(updated);
-      onToast('大頭貼已更新並同步給好友');
+      onToast(t('about.avatarUpdated'));
     } catch (err) {
-      onToast(err instanceof Error ? err.message : '更新大頭貼失敗');
+      onToast(err instanceof Error ? err.message : t('about.avatarFailed'));
     } finally {
       setMediaProgress(null);
     }
@@ -162,9 +164,9 @@ export const AboutMePanel: React.FC<Props> = ({
       });
       const updated = await api.uploadCover(processed, (pct) => setMediaProgress(pct));
       onProfileUpdated(updated);
-      onToast('封面相片已更新並同步給好友');
+      onToast(t('about.coverUpdated'));
     } catch (err) {
-      onToast(err instanceof Error ? err.message : '更新封面相片失敗');
+      onToast(err instanceof Error ? err.message : t('about.coverFailed'));
     } finally {
       setMediaProgress(null);
     }
@@ -173,7 +175,7 @@ export const AboutMePanel: React.FC<Props> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!displayName.trim()) {
-      onToast('顯示名稱不可為空');
+      onToast(t('about.nameRequired'));
       return;
     }
     setSaving(true);
@@ -186,9 +188,9 @@ export const AboutMePanel: React.FC<Props> = ({
       };
       const updated = await api.updateProfile(displayName.trim(), publicBio, payload);
       onProfileUpdated(updated);
-      onToast('「關於我」個人資料已儲存並同步給在線好友');
+      onToast(t('about.savedToast'));
     } catch (err) {
-      onToast(err instanceof Error ? err.message : '儲存個人資料失敗');
+      onToast(err instanceof Error ? err.message : t('about.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -208,14 +210,14 @@ export const AboutMePanel: React.FC<Props> = ({
           {coverId && (
             <img
               src={`/api/media/${encodeURIComponent(coverId)}`}
-              alt="個人封面"
+              alt={t('about.coverAlt')}
               className="w-full h-full object-cover"
             />
           )}
           <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
             <label className="inline-flex items-center gap-1 rounded-xl bg-black/60 hover:bg-black/75 text-white px-2.5 py-1.5 text-xs font-medium cursor-pointer">
               <ImageIcon className="w-3.5 h-3.5" />
-              <span>更換封面</span>
+              <span>{t('about.changeCover')}</span>
               <input
                 type="file"
                 accept="image/*"
@@ -232,10 +234,10 @@ export const AboutMePanel: React.FC<Props> = ({
                 onClick={async () => {
                   const updated = await api.deleteCover();
                   onProfileUpdated(updated);
-                  onToast('已移除封面相片');
+                  onToast(t('about.coverRemoved'));
                 }}
                 className="p-1.5 rounded-xl bg-black/60 hover:bg-red-600 text-white cursor-pointer"
-                title="移除封面相片"
+                title={t('about.removeCover')}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -247,7 +249,7 @@ export const AboutMePanel: React.FC<Props> = ({
           {mediaProgress !== null && (
             <div className="space-y-1">
               <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
-                <span>正在上傳並最佳化圖片…</span>
+                <span>{t('about.uploadingMedia')}</span>
                 <span>{mediaProgress}%</span>
               </div>
               <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
@@ -269,7 +271,7 @@ export const AboutMePanel: React.FC<Props> = ({
                   textClass="text-2xl"
                 />
                 <label
-                  title="更換大頭貼"
+                  title={t('about.changeAvatarTitle')}
                   className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[var(--accent)] text-white flex items-center justify-center shadow cursor-pointer hover:opacity-90"
                 >
                   <Camera className="w-3.5 h-3.5" />
@@ -289,7 +291,7 @@ export const AboutMePanel: React.FC<Props> = ({
                 <div className="flex items-center gap-2">
                   <p className="text-xs text-[var(--text-muted)] flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-[var(--verified)]" />
-                    由你決定公開或隱藏項目
+                    {t('about.privacyTag')}
                   </p>
                   {avatarId && (
                     <button
@@ -297,11 +299,11 @@ export const AboutMePanel: React.FC<Props> = ({
                       onClick={async () => {
                         const updated = await api.deleteAvatar();
                         onProfileUpdated(updated);
-                        onToast('已恢復為預設首字頭像');
+                        onToast(t('about.avatarRemoved'));
                       }}
                       className="text-[11px] text-[var(--text-muted)] hover:text-red-600 underline cursor-pointer"
                     >
-                      移除頭像
+                      {t('about.removeAvatar')}
                     </button>
                   )}
                 </div>
@@ -316,7 +318,7 @@ export const AboutMePanel: React.FC<Props> = ({
                   !previewMode ? 'bg-[var(--surface)] text-[var(--text)] shadow-2xs' : 'text-[var(--text-muted)]'
                 }`}
               >
-                編輯資料
+                {t('about.editTab')}
               </button>
               <button
                 type="button"
@@ -326,7 +328,7 @@ export const AboutMePanel: React.FC<Props> = ({
                 }`}
               >
                 <Globe className="w-3.5 h-3.5" />
-                好友視角預覽
+                {t('about.previewTab')}
               </button>
             </div>
           </div>
@@ -335,11 +337,11 @@ export const AboutMePanel: React.FC<Props> = ({
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-3">
               <p className="text-xs font-semibold text-[var(--accent)] flex items-center gap-1.5">
                 <Eye className="w-3.5 h-3.5" />
-                好友點開你的個人頁面時會看到以下公開資訊（設為隱藏的欄位絕不會傳給他人）：
+                {t('about.previewDesc')}
               </p>
               {visibleEntries.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)] py-3 text-center">
-                  目前沒有設定任何對好友公開的簡介項目（僅顯示你的暱稱與公開頭像／封面）。
+                  {t('about.previewEmpty')}
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -350,7 +352,9 @@ export const AboutMePanel: React.FC<Props> = ({
                       <div key={cfg.key} className="flex items-start gap-2.5 text-sm">
                         <Icon className="w-4 h-4 text-[var(--accent)] mt-0.5 shrink-0" />
                         <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-[var(--text-muted)]">{cfg.label}</p>
+                          <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                            {t(cfg.labelKey)}
+                          </p>
                           {cfg.key === 'website' && /^https?:\/\//i.test(val) ? (
                             <a
                               href={val}
@@ -374,17 +378,17 @@ export const AboutMePanel: React.FC<Props> = ({
             <form onSubmit={handleSave} className="space-y-3.5">
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold">暱稱（顯示名稱）</label>
+                  <label className="text-xs font-semibold">{t('about.displayNameLabel')}</label>
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                     <Eye className="w-3 h-3" />
-                    基本公開
+                    {t('about.displayNamePublic')}
                   </span>
                 </div>
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="輸入你的暱稱"
+                  placeholder={t('about.displayNamePlaceholder')}
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
                 />
               </div>
@@ -400,7 +404,7 @@ export const AboutMePanel: React.FC<Props> = ({
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-xs font-semibold flex items-center gap-1.5">
                         <Icon className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        {cfg.label}
+                        {t(cfg.labelKey)}
                       </label>
                       <button
                         type="button"
@@ -414,12 +418,12 @@ export const AboutMePanel: React.FC<Props> = ({
                         {field.visible ? (
                           <>
                             <Eye className="w-3 h-3" />
-                            <span>公開給好友</span>
+                            <span>{t('about.visibleToFriends')}</span>
                           </>
                         ) : (
                           <>
                             <EyeOff className="w-3 h-3" />
-                            <span>僅自己可見（隱藏）</span>
+                            <span>{t('about.hiddenSelfOnly')}</span>
                           </>
                         )}
                       </button>
@@ -430,7 +434,7 @@ export const AboutMePanel: React.FC<Props> = ({
                         value={field.value}
                         onChange={(e) => updateFieldValue(cfg.key, e.target.value)}
                         rows={3}
-                        placeholder={cfg.placeholder}
+                        placeholder={t(cfg.placeholderKey)}
                         className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
                       />
                     ) : (
@@ -438,7 +442,7 @@ export const AboutMePanel: React.FC<Props> = ({
                         type="text"
                         value={field.value}
                         onChange={(e) => updateFieldValue(cfg.key, e.target.value)}
-                        placeholder={cfg.placeholder}
+                        placeholder={t(cfg.placeholderKey)}
                         className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
                       />
                     )}
@@ -453,7 +457,7 @@ export const AboutMePanel: React.FC<Props> = ({
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold py-3 text-sm cursor-pointer disabled:opacity-60 transition"
               >
                 <Check className="w-4 h-4" />
-                {saving ? '儲存與同步中…' : '儲存「關於我」設定'}
+                {saving ? t('about.savingBtn') : t('about.saveBtn')}
               </button>
             </form>
           )}

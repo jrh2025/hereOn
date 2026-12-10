@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">HereOn</string>
+    <string name="notif_title">HereOn プライベート空間</string>
+    <string name="notif_starting">プライベート空間を開いています…</string>
+    <string name="notif_connected">HereOn 接続を維持しています</string>
+    <string name="notif_start_failed">起動に失敗しました。タップして再試行してください</string>
+    <string name="notif_new_activity_title">HereOn の新しいお知らせ</string>
+    <string name="notif_channel_keepalive">HereOn バックグラウンド接続保護</string>
+    <string name="notif_channel_alerts">HereOn 交流・メッセージ通知</string>
+    <string name="backup_saved_success">バックアップファイルを端末に安全に保存しました</string>
+    <string name="unknown_error">不明なエラー</string>
+    <string name="save_failed_fmt">ファイルの保存に失敗しました：%1$s</string>
+    <string name="splash_subtitle">プライベート空間・気ままに共有</string>
+    <string name="splash_opening">あなたの専用空間を開いています…</string>
+    <string name="splash_reopen">もう一度開く</string>
+    <string name="splash_reopening">専用空間を再起動しています…</string>
+    <string name="no_browser_installed">このリンクを開けるブラウザアプリがインストールされていません</string>
+    <string name="choose_media_title">写真または動画を選択</string>
+    <string name="biometric_not_configured_remember">パスワード保存が未設定です。一度パスワードでログインし、チェックを入れて有効にしてください</string>
+    <string name="biometric_hardware_unavailable">この端末では指紋認証または顔認証が設定されていません</string>
+    <string name="biometric_read_failed_use_password">保存されたログイン情報を読み込めませんでした。パスワードでログインしてください</string>
+    <string name="biometric_prompt_title">HereOn クイックログイン</string>
+    <string name="biometric_prompt_subtitle">指紋または顔認証でプライベート空間のロックを解除します</string>
+    <string name="biometric_prompt_negative">パスワードでログイン</string>
+    <string name="system_not_supported">システム非対応</string>
+    <string name="biometric_start_failed_fmt">生体認証を開始できません：%1$s</string>
+    <string name="share_card_chooser_title">HereOn カードを共有</string>
+    <string name="invalid_file_encoding">ファイルのエンコード形式が無効です</string>
+    <string name="splash_error_retry">現在開くことができません。下のボタンをタップして再試行してください。</string>
+</resources>

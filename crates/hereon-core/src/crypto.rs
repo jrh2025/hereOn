@@ -2,9 +2,9 @@
 
 use crate::error::{HereonError, Result};
 use crate::models::{
-    Comment, CommentTombstone, DirectMessage, EncryptedKeyBlob, LanBeacon, LinkItem, MediaAsset,
-    PeerTicket, Post, PostTombstone, Reaction, SignedFriendAccept, SignedFriendRequest,
-    SignedViewReceipt,
+    Comment, CommentTombstone, DirectMessage, DmTombstone, EncryptedKeyBlob, LanBeacon, LinkItem,
+    MediaAsset, PeerTicket, Post, PostTombstone, Reaction, SignedFriendAccept,
+    SignedFriendRequest, SignedViewReceipt,
 };
 use argon2::Argon2;
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -14,6 +14,13 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
+use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
+
+/// 常數時間比較兩個秘密字串或驗證權杖，防止計時側通道（Timing Attack）。
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+    a.as_bytes().ct_eq(b.as_bytes()).into()
+}
 
 /// 加密備份檔魔術標頭，用於驗證檔案格式與版本。
 const BACKUP_MAGIC: &[u8; 10] = b"HEREONBK01";
@@ -56,11 +63,11 @@ pub fn verifying_key_from_hex(pubkey_hex: &str) -> Result<VerifyingKey> {
         .map_err(|e| HereonError::Crypto(format!("無效的 Ed25519 公鑰：{e}")))
 }
 
-/// 使用 Argon2id 從使用者密碼與鹽值衍生 32 位元組對稱金鑰。
-fn derive_key_from_password(password: &str, salt: &[u8; 16]) -> Result<[u8; 32]> {
-    let mut out = [0u8; 32];
+/// 使用 Argon2id 從使用者密碼與鹽值衍生 32 位元組對稱金鑰（離開作用域自動清零）。
+fn derive_key_from_password(password: &str, salt: &[u8; 16]) -> Result<Zeroizing<[u8; 32]>> {
+    let mut out = Zeroizing::new([0u8; 32]);
     Argon2::default()
-        .hash_password_into(password.as_bytes(), salt, &mut out)
+        .hash_password_into(password.as_bytes(), salt, &mut *out)
         .map_err(|e| HereonError::Crypto(format!("Argon2id 金鑰衍生失敗：{e}")))?;
     Ok(out)
 }
@@ -74,7 +81,7 @@ pub fn encrypt_secret_key(secret: &[u8; 32], password: &str) -> Result<Encrypted
     let nonce_bytes: [u8; 24] = random_bytes()?;
     let derived = derive_key_from_password(password, &salt)?;
 
-    let cipher = XChaCha20Poly1305::new((&derived).into());
+    let cipher = XChaCha20Poly1305::new((&*derived).into());
     let nonce = XNonce::from(nonce_bytes);
     let ciphertext = cipher
         .encrypt(&nonce, secret.as_ref())
@@ -106,13 +113,16 @@ pub fn decrypt_secret_key(blob: &EncryptedKeyBlob, password: &str) -> Result<[u8
         .map_err(|e| HereonError::Crypto(format!("密文解析失敗：{e}")))?;
 
     let derived = derive_key_from_password(password, &salt)?;
-    let cipher = XChaCha20Poly1305::new((&derived).into());
+    let cipher = XChaCha20Poly1305::new((&*derived).into());
     let nonce = XNonce::from(nonce_arr);
-    let plaintext = cipher
-        .decrypt(&nonce, ciphertext.as_ref())
-        .map_err(|_| HereonError::Auth("本機保護密碼錯誤，無法解鎖私鑰".to_string()))?;
+    let plaintext = Zeroizing::new(
+        cipher
+            .decrypt(&nonce, ciphertext.as_ref())
+            .map_err(|_| HereonError::Auth("本機保護密碼錯誤，無法解鎖私鑰".to_string()))?,
+    );
 
     let secret: [u8; 32] = plaintext
+        .as_slice()
         .try_into()
         .map_err(|_| HereonError::Crypto("解密後的私鑰長度異常".to_string()))?;
     Ok(secret)
@@ -122,7 +132,7 @@ pub fn decrypt_secret_key(blob: &EncryptedKeyBlob, password: &str) -> Result<[u8
 pub fn generate_recovery_key() -> Result<String> {
     let raw = random_bytes::<15>()?;
     let mut chars = String::with_capacity(24);
-    for chunk in raw.chunks_exact(5) {
+    for chunk in raw.as_chunks::<5>().0 {
         let val = ((chunk[0] as u64) << 32)
             | ((chunk[1] as u64) << 24)
             | ((chunk[2] as u64) << 16)
@@ -223,7 +233,7 @@ pub fn encrypt_bytes_with_password(plaintext: &[u8], password: &str) -> Result<V
     let nonce_bytes: [u8; 24] = random_bytes()?;
     let key = derive_key_from_password(password, &salt)?;
 
-    let cipher = XChaCha20Poly1305::new((&key).into());
+    let cipher = XChaCha20Poly1305::new((&*key).into());
     let nonce = XNonce::from(nonce_bytes);
     let ciphertext = cipher
         .encrypt(&nonce, plaintext)
@@ -258,7 +268,7 @@ pub fn decrypt_bytes_with_password(encrypted: &[u8], password: &str) -> Result<V
         .map_err(|_| HereonError::Backup("備份 Nonce 毀損".to_string()))?;
     let key = derive_key_from_password(password, &salt)?;
 
-    let cipher = XChaCha20Poly1305::new((&key).into());
+    let cipher = XChaCha20Poly1305::new((&*key).into());
     let nonce = XNonce::from(nonce_arr);
     cipher
         .decrypt(&nonce, &encrypted[cipher_start..])
@@ -351,6 +361,15 @@ struct CanonicalCommentTombstonePayload<'a> {
     comment_id: &'a str,
     post_id: &'a str,
     author_pubkey: &'a str,
+    deleted_at: i64,
+}
+
+#[derive(Serialize)]
+struct CanonicalDmTombstonePayload<'a> {
+    domain: &'a str,
+    msg_id: &'a str,
+    sender_pubkey: &'a str,
+    recipient_pubkey: &'a str,
     deleted_at: i64,
 }
 
@@ -619,6 +638,35 @@ pub fn verify_comment_tombstone(tombstone: &CommentTombstone) -> bool {
         return false;
     };
     vk.verify(&comment_tombstone_canonical_bytes(tombstone), &sig)
+        .is_ok()
+}
+
+fn dm_tombstone_canonical_bytes(t: &DmTombstone) -> Vec<u8> {
+    let payload = CanonicalDmTombstonePayload {
+        domain: "hereon.dm_tombstone.v1",
+        msg_id: &t.msg_id,
+        sender_pubkey: &t.sender_pubkey,
+        recipient_pubkey: &t.recipient_pubkey,
+        deleted_at: t.deleted_at,
+    };
+    serde_json::to_vec(&payload).unwrap_or_default()
+}
+
+/// 簽署刪除私訊墓碑。
+pub fn sign_dm_tombstone(signing_key: &SigningKey, tombstone: &DmTombstone) -> String {
+    let bytes = dm_tombstone_canonical_bytes(tombstone);
+    hex::encode(signing_key.sign(&bytes).to_bytes())
+}
+
+/// 驗證刪除私訊墓碑簽章。
+pub fn verify_dm_tombstone(tombstone: &DmTombstone) -> bool {
+    let Ok(vk) = verifying_key_from_hex(&tombstone.sender_pubkey) else {
+        return false;
+    };
+    let Ok(sig) = decode_signature(&tombstone.signature) else {
+        return false;
+    };
+    vk.verify(&dm_tombstone_canonical_bytes(tombstone), &sig)
         .is_ok()
 }
 

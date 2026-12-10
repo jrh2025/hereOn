@@ -3,15 +3,15 @@
 use crate::crypto::{
     pubkey_hex, sha256_hex, sign_friend_accept, sign_friend_request, sign_view_receipt,
     signing_key_from_bytes, verify_comment, verify_comment_tombstone, verify_direct_message,
-    verify_friend_accept, verify_friend_request, verify_post, verify_reaction, verify_tombstone,
-    verify_view_receipt,
+    verify_dm_tombstone, verify_friend_accept, verify_friend_request, verify_post, verify_reaction,
+    verify_tombstone, verify_view_receipt,
 };
 use crate::db::LocalStore;
 use crate::discovery::LanDiscovery;
 use crate::error::{HereonError, Result};
 use crate::feed::EphemeralStore;
 use crate::models::{
-    Comment, CommentTombstone, DirectMessage, DiscoveredPeer, FriendRequestDelivery,
+    Comment, CommentTombstone, DirectMessage, DiscoveredPeer, DmTombstone, FriendRequestDelivery,
     FriendSuggestionItem, PeerConnectionStatus, PeerTicket, Post, PostTombstone, ProfileDetails,
     Reaction, RelationshipStatus, SignedFriendAccept, SignedFriendRequest, SignedViewReceipt,
 };
@@ -27,6 +27,7 @@ use std::sync::{Arc, Weak};
 use tokio::sync::{RwLock, broadcast, mpsc};
 use tokio::time::{Duration, timeout};
 use tracing::{debug, info, warn};
+use zeroize::Zeroizing;
 
 /// Hereon 自訂 QUIC ALPN 協定識別碼。
 pub const HEREON_ALPN: &[u8] = b"hereon/sync/1";
@@ -85,6 +86,8 @@ pub enum WireMessage {
         sender_profile: Option<ProfileDetails>,
         #[serde(default)]
         direct_messages: Vec<DirectMessage>,
+        #[serde(default)]
+        dm_tombstones: Vec<DmTombstone>,
     },
     /// 即時推送更新後的公開個人基本資料（「關於我」已公開欄位與頭像／封面）。
     PushProfile {
@@ -95,6 +98,10 @@ pub enum WireMessage {
     /// 即時推送一對一加密私訊。
     PushDirectMessage {
         message: DirectMessage,
+    },
+    /// 即時推送發送方收回刪除之私訊墓碑。
+    PushDirectMessageTombstone {
+        tombstone: DmTombstone,
     },
     /// 即時回報對方已讀私訊對話時間戳記。
     PushDirectMessageRead {
@@ -167,6 +174,10 @@ pub enum NodeEvent {
         peer_pubkey: String,
         up_to_ts: i64,
     },
+    DirectMessageDeleted {
+        peer_pubkey: String,
+        msg_id: String,
+    },
     /// 供行動端背景推播系統通知的統一事件。
     Notification {
         kind: String,
@@ -180,7 +191,7 @@ pub enum NodeEvent {
 pub struct P2pNode {
     endpoint: Endpoint,
     own_pubkey: String,
-    signing_key_bytes: [u8; 32],
+    signing_key_bytes: Zeroizing<[u8; 32]>,
     store: Arc<LocalStore>,
     ephemeral: Arc<RwLock<EphemeralStore>>,
     connections: Arc<RwLock<HashMap<String, Connection>>>,
@@ -214,7 +225,7 @@ impl P2pNode {
         event_tx: broadcast::Sender<NodeEvent>,
     ) -> Result<Arc<Self>> {
         let own_pubkey = pubkey_hex(signing_key);
-        let key_bytes = signing_key.to_bytes();
+        let key_bytes = Zeroizing::new(signing_key.to_bytes());
         let secret = SecretKey::from_bytes(&key_bytes);
 
         let builder = if direct_only {
@@ -241,7 +252,7 @@ impl P2pNode {
         let node = Arc::new(Self {
             endpoint,
             own_pubkey,
-            signing_key_bytes: key_bytes,
+            signing_key_bytes: key_bytes.clone(),
             store: Arc::clone(&store),
             ephemeral,
             connections: Arc::new(RwLock::new(HashMap::new())),
@@ -257,7 +268,7 @@ impl P2pNode {
             let weak_node: Weak<Self> = Arc::downgrade(&node);
             let ticket_provider: Arc<dyn Fn() -> Option<PeerTicket> + Send + Sync> =
                 Arc::new(move || weak_node.upgrade().and_then(|n| n.my_ticket().ok()));
-            let disc = LanDiscovery::start(store, key_bytes, ticket_provider, event_tx);
+            let disc = LanDiscovery::start(store, *key_bytes, ticket_provider, event_tx);
             *node.discovery.write().await = Some(disc);
         }
 
@@ -365,14 +376,13 @@ impl P2pNode {
             if !direct_addrs.contains(&loopback) {
                 direct_addrs.insert(0, loopback);
             }
-            if let Ok(lan_ip) = local_ip_address::local_ip() {
-                if lan_ip.is_ipv4() {
+            if let Ok(lan_ip) = local_ip_address::local_ip()
+                && lan_ip.is_ipv4() {
                     let candidate = SocketAddr::new(lan_ip, port).to_string();
                     if !direct_addrs.contains(&candidate) {
                         direct_addrs.insert(0, candidate);
                     }
                 }
-            }
         }
 
         Ok(PeerTicket {
@@ -703,6 +713,41 @@ impl P2pNode {
         false
     }
 
+    /// 推送本人簽章刪除私訊墓碑給指定好友，通知對方同步收回刪除該則私訊。
+    pub async fn send_dm_tombstone(
+        &self,
+        recipient_pubkey: &str,
+        tombstone: &DmTombstone,
+    ) -> bool {
+        let clean_pk = recipient_pubkey.trim().to_ascii_lowercase();
+        let peer_ticket = self
+            .store
+            .get_peer(&clean_pk)
+            .ok()
+            .flatten()
+            .and_then(|p| p.ticket_json);
+        let conn = if let Some(existing) = self.connections.read().await.get(&clean_pk).cloned() {
+            existing
+        } else if let Ok(c) = self.get_or_connect(&clean_pk, peer_ticket.as_deref()).await {
+            c
+        } else {
+            return false;
+        };
+        if let Ok((mut send, _)) = conn.open_bi().await {
+            let ok = write_wire_message(
+                &mut send,
+                &WireMessage::PushDirectMessageTombstone {
+                    tombstone: tombstone.clone(),
+                },
+            )
+            .await
+            .is_ok();
+            let _ = send.finish();
+            return ok;
+        }
+        false
+    }
+
     /// 主動通知好友已讀其私訊對話。
     pub async fn send_dm_read_receipt(&self, peer_pubkey: &str, up_to_ts: i64) {
         if up_to_ts <= 0 {
@@ -784,11 +829,10 @@ impl P2pNode {
         if actual_hash != file_hash {
             return Err(HereonError::Crypto("媒體傳輸 SHA-256 校驗失敗".to_string()));
         }
-        if let Some(exp) = expected_hash {
-            if !exp.is_empty() && actual_hash != exp {
+        if let Some(exp) = expected_hash
+            && !exp.is_empty() && actual_hash != exp {
                 return Err(HereonError::Crypto("媒體雜湊與貼文簽章宣告不符".to_string()));
             }
-        }
 
         let settings = self.store.get_settings()?;
         if settings.cache_peer_posts {
@@ -987,11 +1031,10 @@ impl P2pNode {
         peer_pubkey: &str,
         ticket_json: Option<&str>,
     ) -> Result<Connection> {
-        if let Some(existing) = self.connections.read().await.get(peer_pubkey).cloned() {
-            if existing.close_reason().is_none() {
+        if let Some(existing) = self.connections.read().await.get(peer_pubkey).cloned()
+            && existing.close_reason().is_none() {
                 return Ok(existing);
             }
-        }
 
         // 優先合併區網探索到的最新直連 IP/Port
         let merged_json: Option<String> = match (
@@ -1524,6 +1567,7 @@ async fn sync_from_peer_conn(
         friend_suggestions,
         sender_profile,
         direct_messages,
+        dm_tombstones,
     } = resp
     else {
         return Err(HereonError::P2p("同步回應封包格式錯誤".to_string()));
@@ -1536,10 +1580,25 @@ async fn sync_from_peer_conn(
         .map(|i| i.pubkey)
         .unwrap_or_default();
 
+    for tomb in dm_tombstones {
+        if tomb.sender_pubkey == peer_pubkey
+            && !own_pubkey.is_empty()
+            && verify_dm_tombstone(&tomb)
+            && store
+                .apply_remote_dm_tombstone(&own_pubkey, &tomb)
+                .unwrap_or(false)
+        {
+            let _ = event_tx.send(NodeEvent::DirectMessageDeleted {
+                peer_pubkey: peer_pubkey.to_string(),
+                msg_id: tomb.msg_id,
+            });
+        }
+    }
+
     for dm in direct_messages {
-        if verify_direct_message(&dm) && !own_pubkey.is_empty() {
-            if let Ok(true) = store.upsert_incoming_dm(&own_pubkey, &dm) {
-                if dm.sender_pubkey == peer_pubkey {
+        if verify_direct_message(&dm) && !own_pubkey.is_empty()
+            && let Ok(true) = store.upsert_incoming_dm(&own_pubkey, &dm)
+                && dm.sender_pubkey == peer_pubkey {
                     let alias = store
                         .get_peer(peer_pubkey)
                         .ok()
@@ -1564,8 +1623,6 @@ async fn sync_from_peer_conn(
                         route: format!("/?tab=messages&peer={peer_pubkey}"),
                     });
                 }
-            }
-        }
     }
 
     if let Some(profile) = sender_profile {
@@ -1574,13 +1631,11 @@ async fn sync_from_peer_conn(
             ("avatar", profile.avatar_media_id),
             ("cover", profile.cover_media_id),
         ] {
-            if let Some(mid) = mid_opt {
-                if store.find_media_file(&mid).ok().flatten().is_none() {
-                    if let Ok((mime, hash, bytes)) = fetch_media_over_conn(conn, &mid).await {
+            if let Some(mid) = mid_opt
+                && store.find_media_file(&mid).ok().flatten().is_none()
+                    && let Ok((mime, hash, bytes)) = fetch_media_over_conn(conn, &mid).await {
                         let _ = store.save_cached_profile_media(peer_pubkey, kind, &mid, &mime, &hash, &bytes);
                     }
-                }
-            }
         }
     }
 
@@ -1763,13 +1818,13 @@ async fn handle_bi_stream(
                     }
                 }
             }
-            public_posts.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            public_posts.sort_by_key(|a| std::cmp::Reverse(a.created_at));
             public_posts.truncate(20);
 
             // 若允許參與共同好友推薦，分享本機已確認好友名單供對方跨網路探索「可能認識的人」
             let mut friend_suggestions: Vec<FriendSuggestionItem> = Vec::new();
-            if settings.allow_friend_recommendations {
-                if let Ok(all_peers) = store.list_peers() {
+            if settings.allow_friend_recommendations
+                && let Ok(all_peers) = store.list_peers() {
                     for p in all_peers {
                         if !p.is_allowed
                             || p.relationship != RelationshipStatus::Accepted
@@ -1778,9 +1833,9 @@ async fn handle_bi_stream(
                         {
                             continue;
                         }
-                        if let Some(ref tj) = p.ticket_json {
-                            if let Ok(t) = serde_json::from_str::<PeerTicket>(tj) {
-                                if let Ok(encoded) = t.encode_ticket() {
+                        if let Some(ref tj) = p.ticket_json
+                            && let Ok(t) = serde_json::from_str::<PeerTicket>(tj)
+                                && let Ok(encoded) = t.encode_ticket() {
                                     let name = if t.display_name.trim().is_empty() {
                                         p.alias.clone()
                                     } else {
@@ -1793,12 +1848,9 @@ async fn handle_bi_stream(
                                         ticket_encoded: encoded,
                                     });
                                 }
-                            }
-                        }
                     }
                     friend_suggestions.truncate(25);
                 }
-            }
 
             let sender_profile = store
                 .get_identity_info()
@@ -1807,6 +1859,9 @@ async fn handle_bi_stream(
                 .map(|id| id.profile.sanitized_for_friends());
             let direct_messages = store
                 .list_dm_messages_for_sync(own_pubkey, remote_pk, 100)
+                .unwrap_or_default();
+            let dm_tombstones = store
+                .list_dm_tombstones_for_sync(own_pubkey, remote_pk, 100)
                 .unwrap_or_default();
 
             write_wire_message(
@@ -1821,6 +1876,7 @@ async fn handle_bi_stream(
                     friend_suggestions,
                     sender_profile,
                     direct_messages,
+                    dm_tombstones,
                 },
             )
             .await?;
@@ -1842,8 +1898,7 @@ async fn handle_bi_stream(
             if message.sender_pubkey == remote_pk
                 && message.recipient_pubkey == own_pubkey
                 && verify_direct_message(&message)
-            {
-                if let Ok(true) = store.upsert_incoming_dm(own_pubkey, &message) {
+                && let Ok(true) = store.upsert_incoming_dm(own_pubkey, &message) {
                     let alias = store
                         .get_peer(remote_pk)
                         .ok()
@@ -1868,7 +1923,17 @@ async fn handle_bi_stream(
                         route: format!("/?tab=messages&peer={remote_pk}"),
                     });
                 }
-            }
+        }
+        WireMessage::PushDirectMessageTombstone { tombstone } => {
+            if tombstone.sender_pubkey == remote_pk
+                && tombstone.recipient_pubkey == own_pubkey
+                && verify_dm_tombstone(&tombstone)
+                && let Ok(true) = store.apply_remote_dm_tombstone(own_pubkey, &tombstone) {
+                    let _ = event_tx.send(NodeEvent::DirectMessageDeleted {
+                        peer_pubkey: remote_pk.to_string(),
+                        msg_id: tombstone.msg_id,
+                    });
+                }
         }
         WireMessage::PushDirectMessageRead {
             reader_pubkey,
@@ -2102,20 +2167,18 @@ fn build_endpoint_addr(peer_pubkey: &str, ticket_json: Option<&str>) -> Result<E
         .map_err(|e| HereonError::InvalidInput(format!("無效的 iroh EndpointId：{e}")))?;
 
     let mut addrs: Vec<TransportAddr> = Vec::new();
-    if let Some(json) = ticket_json {
-        if let Ok(ticket) = serde_json::from_str::<PeerTicket>(json) {
+    if let Some(json) = ticket_json
+        && let Ok(ticket) = serde_json::from_str::<PeerTicket>(json) {
             for s in ticket.direct_addrs {
                 if let Ok(sock) = SocketAddr::from_str(&s) {
                     addrs.push(TransportAddr::Ip(sock));
                 }
             }
-            if let Some(relay) = ticket.relay_url {
-                if let Ok(url) = RelayUrl::from_str(&relay) {
+            if let Some(relay) = ticket.relay_url
+                && let Ok(url) = RelayUrl::from_str(&relay) {
                     addrs.push(TransportAddr::Relay(url));
                 }
-            }
         }
-    }
 
     Ok(EndpointAddr::from_parts(endpoint_id, addrs))
 }

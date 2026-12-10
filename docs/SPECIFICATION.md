@@ -70,16 +70,16 @@ flowchart TD
 - **根目錄 `Cargo.toml`**：Rust Edition `2024`，Workspace resolver `2`，包含三個成員 Crate：
   1. `crates/hereon-core`（`crates/hereon-core/src/`）：純 Rust 核心引擎，無任何 UI 或平台視窗依賴。
      - `models.rs`：資料結構、`PeerTicket` 編解碼、關係狀態、推薦輸入輸出模型與 `ProfileDetails` 隱私遮罩邏輯。
-     - `crypto.rs`：Ed25519 金鑰產生與簽章／驗簽、Argon2id + XChaCha20-Poly1305 私鑰與備份加密、SHA-256 雜湊、緊急救援碼與安全問題正規化。
-     - `db.rs`：`LocalStore`（單檔 `hereon.db` 初始化、20 張表與 FTS5 觸發器、媒體分離儲存、`.hereon-backup` 匯出與安全還原）。
+     - `crypto.rs`：Ed25519 金鑰產生與簽章／驗簽、Argon2id + XChaCha20-Poly1305 私鑰與備份加密（含 `zeroize` 衍生金鑰自動清零）、`subtle` 常數時間比對、SHA-256 雜湊、緊急救援碼與安全問題正規化。
+     - `db.rs`：`LocalStore`（單檔 `hereon.db` 初始化、21 張表與 FTS5 觸發器、媒體分離儲存、私訊刪除墓碑與 `.hereon-backup` 匯出與安全還原）。
      - `feed.rs`：`EphemeralStore` 執行期記憶體狀態、離線清空邏輯、純時間軸與條件搜尋引擎。
-     - `recommender.rs`：繁體中文 N-gram 與英文關鍵字萃取、白箱推薦評分與透明理由產生。
-     - `p2p.rs`：`P2pNode`（封裝 `iroh::Endpoint`、雙向好友握手、即時推播與同步、二跳公開探索、私訊傳輸、背景重連與離線邀請補送）。
-     - `discovery.rs`：`LanDiscovery`（UDP Port `47790` Multicast/Broadcast 區網自動探索）。
+     - `recommender.rs`：繁體中文 N-gram、英文與日文片假名關鍵字萃取、白箱推薦評分與結構化推薦理由（`RecommendationReasonItem`）產生。
+     - `p2p.rs`：`P2pNode`（封裝 `iroh::Endpoint`、`Zeroizing` 私鑰種子、雙向好友握手、即時推播與同步、二跳公開探索、私訊與刪除墓碑傳輸、背景重連與離線邀請補送）。
+     - `discovery.rs`：`LanDiscovery`（UDP Port `47790` Multicast/Broadcast 區網自動探索，啟動建立金鑰後隨即對堆疊副本執行 `.zeroize()`）。
      - `error.rs`：`HereonError` 統一錯誤型別。
   2. `crates/hereon-node`（`crates/hereon-node/src/`）：本地伺服層與單檔可攜執行檔。
      - `lib.rs`：`NodeConfig`、`RunningNodeHandle` 與 `start_embedded_node`（供桌面端與行動端共用）。
-     - `api.rs`：Axum `0.8.9` 路由、SSE `/api/events`、Multipart 上傳（最高 256 MiB）、Range 影音串流、區網配對 `pair_token` 中介層與防暴力救援節流。
+     - `api.rs`：Axum `0.8.9` 路由、SSE `/api/events`、Multipart 上傳（最高 256 MiB）、Range 影音串流、外層防 DNS Rebinding / 防 CSRF 護欄中介層、常數時間區網配對 `pair_token` 中介層與防暴力救援節流。
      - `ai_mcp.rs`：MCP JSON-RPC 2.0 HTTP 介面、REST Tool API 與最近 30 筆 `AiActionLog`。
      - `assets.rs`：透過 `rust-embed` 將 `web/dist` 靜態資產直接編譯進執行檔。
      - `main.rs`：桌面端 CLI 入口（`clap` 參數解析、啟動後自動開啟瀏覽器、`Ctrl+C` 優雅關閉）。
@@ -87,9 +87,9 @@ flowchart TD
      - 提供 Android JNI 函式（`Java_app_hereon_mobile_HereonNative_startNode` / `stopNode` / `notifyNetworkChanged`）。
      - 同時預留通用 C-ABI 符號（`hereon_mobile_start` / `hereon_mobile_stop` / `hereon_mobile_network_changed`）供未來 iOS Swift / XCFramework 綁定。
 - **`web/src/`**：Vite 6 + React 19 + TypeScript 5.8 + Tailwind CSS 4 響應式 PWA 前端。
-  - 核心橋接：`api.ts`、`aiBridge.ts`（`window.HereonAI` 與 WebMCP）、`mobileBridge.ts`（Android 原生生物辨識與安全存檔／分享呼叫）、`mediaUtils.ts`（前端圖片壓縮開關與處理）。
-  - 主要介面元件：`UnlockScreen.tsx`、`Composer.tsx`、`PostCard.tsx`、`RecommendTuner.tsx`、`RulesPanel.tsx`、`PeersPanel.tsx`、`FriendProfilePanel.tsx`、`MessagesPanel.tsx`、`SearchPanel.tsx`、`AboutMePanel.tsx`、`SettingsPanel.tsx`、`AiControlPanel.tsx`、`QrScannerModal.tsx`、`Avatar.tsx`、`RichText.tsx`。
-- **`mobile/android/`**：Android Kotlin 原生殼層（Target SDK 36，Min SDK 24 / arm64-v8a）。
+  - 核心橋接與語系：`i18n/`（繁體中文／English／日本語／简体中文四語型別安全字典與格式工具）、`api.ts`（自動附帶 `X-HereOn-CSRF` 標頭）、`aiBridge.ts`（`window.HereonAI` 與 WebMCP）、`mobileBridge.ts`（Android 原生生物辨識與安全存檔／分享呼叫）、`mediaUtils.ts`（前端圖片壓縮開關與處理）。
+  - 主要介面元件：`UnlockScreen.tsx`、`Composer.tsx`、`PostCard.tsx`、`RecommendTuner.tsx`、`RulesPanel.tsx`、`PeersPanel.tsx`、`FriendProfilePanel.tsx`、`MessagesPanel.tsx`、`SearchPanel.tsx`、`AboutMePanel.tsx`、`SettingsPanel.tsx`、`AiControlPanel.tsx`、`QrScannerModal.tsx`、`Avatar.tsx`、`RichText.tsx`、`LanguageSelector.tsx`。
+- **`mobile/android/`**：Android Kotlin 原生殼層（Target SDK 36，Min SDK 24 / arm64-v8a，`versionName = "0.1.0"`），內含四語原生 `res/values*/strings.xml` 資源檔（`en`、`zh-rTW`、`zh-rCN`、`ja`）。
   - `MainActivity.kt`：WebView 容器、系統安全區域邊距、檔案多選展開、Android Keystore + BiometricPrompt 生物辨識快速解鎖與 Deep Link 處理。
   - `HereonNodeService.kt`：Android 前景服務（`FOREGROUND_SERVICE_TYPE_DATA_SYNC`）、Wi-Fi MulticastLock 與低延遲 WifiLock 保活、網路切換監聽與背景 SSE 原生推播通知。
   - `HereonNative.kt`：JNI 原生方法宣告。
@@ -117,7 +117,7 @@ flowchart TD
 
 `rusqlite` 啟用 `bundled` 特性將 SQLite 原始碼靜態編譯進執行檔，零外部系統 DLL/SO 依賴。
 
-### 3.2 資料表總覽（現行 20 張表）
+### 3.2 資料表總覽（現行 21 張表）
 
 | 類別 | 資料表名稱 | 用途說明 |
 | :--- | :--- | :--- |
@@ -140,6 +140,7 @@ flowchart TD
 | | `interaction_events` | 本機瀏覽與互動訊號（點擊展開、看圖、播片、按讚、留言、搜尋、減少推薦） |
 | **私訊與個人圖** | `direct_messages` | 一對一端到端私訊紀錄（`read_at` 與簽章），僅存在對話雙方裝置 |
 | | `dm_media_assets` | 私訊附件分離索引表 |
+| | `dm_tombstones` | 已刪除私訊墓碑表（支援發送方收回同步 `local_only = 0` 與本機刪除／清空對話 `local_only = 1`，防止重連同步復活） |
 | | `profile_media_assets` | 個人頭像（`avatar`）與主頁封面（`cover`）分離索引表 |
 
 ### 3.3 「關於我」欄位級隱私遮罩
@@ -171,7 +172,7 @@ flowchart TD
 ### 4.1 身分與金鑰保護
 
 - **身分產生**：呼叫作業系統密碼學亂數產生器 `getrandom` 產生 32-byte 種子，建立 `ed25519_dalek`（`3.0.0`）金鑰對。Ed25519 公鑰以 64 字元小寫十六進位字串表示，同時直接作為 `iroh` 節點的 `EndpointId`。
-- **本機私鑰儲存**：使用 `Argon2id`（`argon2id-v1`）搭配 16-byte 隨機鹽衍生 32-byte 對稱金鑰，再以 `XChaCha20-Poly1305`（24-byte 隨機 XNonce）加密私鑰種子，儲存為 `EncryptedKeyBlob`。
+- **本機私鑰儲存與記憶體防護**：使用 `Argon2id`（`argon2id-v1`）搭配 16-byte 隨機鹽衍生 32-byte 對稱金鑰，再以 `XChaCha20-Poly1305`（24-byte 隨機 XNonce）加密私鑰種子儲存為 `EncryptedKeyBlob`。所有密碼衍生金鑰、解密後之明文私鑰與 `UnlockedRuntime`／`P2pNode` 執行期私鑰種子皆以 `zeroize::Zeroizing` 封裝於離開作用域或鎖定關閉時自動清零；所有驗證 Token（區網配對金鑰、AI Token）皆透過 `subtle::ConstantTimeEq` 執行常數時間比對。
 
 ### 4.2 數位簽章 Domain Separation 一覽
 
@@ -189,6 +190,7 @@ flowchart TD
 | **邀請確認** | `hereon.friend_accept.v1` | `from_pubkey`、`from_name`、`to_pubkey`、`from_ticket`、`accepted_at`（同樣檢查票券公鑰一致） |
 | **區網探索信標** | `hereon.lan_beacon.v1` | `version`、`pubkey`、`display_name`、`bio`、`ticket`、`ts`（同樣檢查票券公鑰一致） |
 | **一對一私訊** | `hereon.dm.v1` | `msg_id`、`sender_pubkey`、`recipient_pubkey`、`content_text`、`links`、`(media_id, file_hash)` 清單、`created_at` |
+| **刪私訊墓碑** | `hereon.dm_tombstone.v1` | `msg_id`、`sender_pubkey`、`recipient_pubkey`、`deleted_at`（發送方收回時通知接收端清除並防止重連同步復活） |
 
 ### 4.3 多槽位無伺服器忘記密碼救援
 
@@ -307,16 +309,21 @@ $$\text{TotalScore} = \text{Freshness} + \text{Interest} + \text{Media} + \text{
 | **無伺服器救援與資料** | `GET /api/identity/recovery/status`, `POST /api/identity/recovery/key/regenerate`, `PUT /api/identity/recovery/options`, `POST /api/identity/recover`, `POST /api/identity/reset` | 救援碼重產生、安全問題設定、密碼重設（含 429 節流）與 `RESET` 清空 |
 | **個人檔案與媒體** | `PUT /api/identity/profile`, `POST/DELETE /api/identity/avatar`, `POST/DELETE /api/identity/cover` | 更新「關於我」與大頭貼／封面（上限 16 MiB） |
 | **動態、搜尋與互動** | `GET /api/feed`, `GET /api/search`, `POST /api/posts`, `PUT/DELETE /api/posts/{post_id}`, `POST /api/posts/{post_id}/view`, `POST /api/posts/{post_id}/reactions`, `POST /api/posts/{post_id}/comments`, `PUT/DELETE /api/comments/{comment_id}`, `POST /api/comments/{comment_id}/reactions`, `GET /api/media/{media_id}` | 圖文影音上傳（上限 256 MiB）、HTTP Range 串流、簽章編輯與墓碑刪除 |
-| **一對一私訊** | `GET /api/messages`, `GET/POST /api/messages/{peer_pubkey}`, `POST /api/messages/{peer_pubkey}/read` | 對話清單、點對點傳訊與已讀同步 |
+| **一對一私訊** | `GET /api/messages`, `GET/POST/DELETE /api/messages/{peer_pubkey}`, `DELETE /api/messages/item/{msg_id}`, `POST /api/messages/{peer_pubkey}/read` | 對話清單、點對點傳訊、已讀同步、單則刪除／發送方收回與清空本機對話 |
 | **好友與探索** | `GET /api/discover`, `GET /api/friends/suggestions`, `POST /api/friends/request`, `POST /api/friends/requests/{pubkey}/accept\|reject\|resend`, `GET/POST /api/peers`, `PUT/DELETE /api/peers/{pubkey}`, `POST /api/peers/{pubkey}/sync\|disconnect\|block`, `POST /api/peers/reconnect`, `GET /api/my-ticket` | 區網探索、共同好友推薦、雙向邀請流程與節點控制 |
 | **分圈、規則與推薦** | `GET/POST /api/circles`, `DELETE /api/circles/{name}`, `GET/POST /api/filters`, `PATCH/DELETE /api/filters/{rule_id}`, `GET/PUT /api/settings`, `GET /api/recommend/profile`, `POST/DELETE /api/recommend/interests`, `POST /api/recommend/signal`, `POST /api/recommend/history/clear` | 分圈、篩選規則與白箱推薦調音台 |
 | **配對、備份與事件** | `GET /api/lan-qr`, `POST /api/lan-qr/rotate`, `POST /api/cache/clear`, `POST /api/backup/export`, `POST /api/backup/restore`, `GET /api/events` | 區網手機配對 QR Code、快取清除、`.hereon-backup` 匯出還原與 SSE 即時事件推播 |
 
-### 7.2 區網手機配對安全中介層
+### 7.2 本機 API 安全護欄與區網手機配對中介層
 
-`lan_pair_auth_middleware` 保護同區網共用存取：
-- 本機迴路連線（`127.0.0.1` / `::1`）直接放行。
-- 來自區網其他 IP 的請求（除了 PWA 靜態宣告 `/manifest.webmanifest`、`/icon.svg`、`/sw.js` 以及攜帶正確 AI Token 的 AI 端點外），必須在初次連線透過 URL 參數 `?pair=<pair_token>` 換取 `HttpOnly` Cookie 或於 Header 附帶配對金鑰，並可隨時透過 `POST /api/lan-qr/rotate` 輪換使舊配對失效。
+HTTP 路由採雙層安全中介層保護（請求先經外層 `security_guard_middleware`，再進入內層 `lan_pair_auth_middleware`）：
+- **外層防 DNS Rebinding、CSRF 與安全標頭（`security_guard_middleware`）**：
+  - **Host 白名單驗證**：恆允許 `localhost`、`127.0.0.1`、`::1`；僅在區網模式開啟（`lan_enabled == true`）時額外放行 RFC1918／Link-Local／ULA／本機介面 IP，嚴格阻擋外部網域與公網 IP（回傳 `403 Forbidden`）。
+  - **跨站請求偽造（CSRF）防護（`/api/*`）**：檢查 `Sec-Fetch-Site`（僅允許 `same-origin` / `none`）與 `Origin`；對狀態變更方法（`POST`/`PUT`/`PATCH`/`DELETE`）額外核對 `Referer` 同源性與自訂標頭 `X-HereOn-CSRF: 1`（維持非瀏覽器 MCP 代理在無瀏覽器標頭時呼叫 `/api/ai/mcp`、`/api/ai/call` 之相容性）。
+  - **標準安全標頭**：所有 HTTP 回應統一附帶 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 與 `Referrer-Policy: no-referrer`。
+- **內層區網手機安全配對（`lan_pair_auth_middleware`）**：
+  - 本機迴路連線（`127.0.0.1` / `::1`）直接放行。
+  - 來自區網其他 IP 的請求（除了 PWA 靜態宣告 `/manifest.webmanifest`、`/icon.svg`、`/sw.js` 以及攜帶正確 AI Token 的 AI 端點外），必須透過 `?pair=<pair_token>` 換取 `HttpOnly` Cookie 或於 Header 附帶配對金鑰（所有 Token 與 Cookie 比對皆採用 `constant_time_eq`），並可隨時透過 `POST /api/lan-qr/rotate` 輪換。
 
 ### 7.3 AI 代理控制介面（MCP / REST / WebMCP / Deep Link）
 
@@ -354,13 +361,16 @@ $$\text{TotalScore} = \text{Freshness} + \text{Interest} + \text{Media} + \text{
 ### 9.1 前後端建置與測試
 
 ```powershell
-# 1. 建置響應式前端 PWA（產出至 web/dist，供 rust-embed 嵌入）
+# 1. 建置響應式前端 PWA（產出至 web/dist，供 rust-embed 嵌入）並驗證四語字典
 cd web
 npm ci
+npx tsc --noEmit
 npm run build
 cd ..
+node scripts/check-i18n.mjs
 
-# 2. 執行 Workspace 單元與整合測試（含雙 iroh::Endpoint 真實 P2P 連線與墓碑測試）
+# 2. 執行嚴格 Clippy 與 Workspace 單元／整合測試
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -- --nocapture
 
 # 3. 編譯單檔桌面執行檔
@@ -372,9 +382,10 @@ cargo build --release -p hereon-node
 - **Windows 雙節點驗證**：執行 `.\scripts\demo-two-nodes.ps1` 會以 `--direct-only` 在 `127.0.0.1:7701` 與 `127.0.0.1:7702` 同時啟動兩個隔離節點，方便測試區網自動發現、加好友、圖文影音同步與嚴格即時離線清空。
 - **Android APK 本機打包**：執行 `.\scripts\build-android.ps1`（需 JDK 17、Android SDK/NDK、`cargo-ndk` 與 `aarch64-linux-android` 目標），會編譯 `libhereon_android.so`（`arm64-v8a`，Android API 24+）並產出 `dist\Hereon-android-arm64.apk`。
 
-### 9.3 GitHub Actions 自動發佈（`.github/workflows/release.yml`）
+### 9.3 GitHub Actions CI 與自動發佈
 
-推送至 `main`/`master` 或打上 `v*` Tag 時自動建置四個平台產物並於 `v*` Tag 發佈 GitHub Release：
+- **PR 與主幹品質檢查（`.github/workflows/ci.yml`）**：於 `pull_request` 與 `push` 至 `main`/`master` 時自動執行前端 `tsc --noEmit`、`vite build`、`node scripts/check-i18n.mjs`、Rust `cargo clippy --workspace --all-targets -- -D warnings` 與 `cargo test --workspace`。
+- **跨平台與 Android 自動發佈（`.github/workflows/release.yml`）**：推送至 `main`/`master` 或打上 `v*` Tag 時自動建置四個平台產物並於 `v*` Tag 發佈 GitHub Release：
 - `Hereon-windows-x86_64.exe`
 - `Hereon-linux-x86_64.tar.gz`
 - `Hereon-macos-arm64.tar.gz`
@@ -396,8 +407,8 @@ cargo build --release -p hereon-node
 
 ### 歡迎協助的開發方向
 
-- 密碼學與 P2P 協定安全審閱（特別是 `crypto.rs`、`p2p.rs` 與 `lan_pair_auth_middleware`）。
+- 密碼學與 P2P 協定安全審閱（特別是 `crypto.rs`、`p2p.rs`、`security_guard_middleware` 與 `lan_pair_auth_middleware`）。
 - Android 正式 Release 簽章自動化與 F-Droid 上架準備。
 - iOS SwiftUI / WKWebView 殼層驗證與整合。
-- 前端多語系（i18n，如英文版介面）與無障礙體驗改善。
+- 擴充更多語系（已內建繁體中文、English、日本語、简体中文四語，並設 `scripts/check-i18n.mjs` 自動驗證）與無障礙體驗改善。
 - 針對大規模好友節點與大檔案串流的效能與記憶體剖析。

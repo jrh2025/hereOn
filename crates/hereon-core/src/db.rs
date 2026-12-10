@@ -5,16 +5,17 @@ use crate::crypto::{
     decrypt_secret_with_security_answer, encrypt_bytes_with_password, encrypt_secret_key,
     encrypt_secret_with_recovery_key, encrypt_secret_with_security_answer, generate_recovery_key,
     generate_secret_bytes, pubkey_hex, sha256_hex, sign_comment, sign_comment_tombstone,
-    sign_direct_message, sign_post, sign_reaction, sign_tombstone, signing_key_from_bytes,
-    verify_comment, verify_comment_tombstone, verify_direct_message, verify_friend_accept,
-    verify_friend_request, verify_post, verify_reaction, verify_tombstone,
+    sign_direct_message, sign_dm_tombstone, sign_post, sign_reaction, sign_tombstone,
+    signing_key_from_bytes, verify_comment, verify_comment_tombstone, verify_direct_message,
+    verify_dm_tombstone, verify_friend_accept, verify_friend_request, verify_post, verify_reaction,
+    verify_tombstone,
 };
 use crate::error::{HereonError, Result};
 use crate::models::{
-    AppSettings, Circle, Comment, CommentTombstone, DirectMessage, EncryptedKeyBlob, FilterRule,
-    IdentityInfo, InteractionSignal, LinkItem, MediaAsset, Peer, Post, PostSource, PostTombstone,
-    ProfileDetails, ProfileField, Reaction, RecoveryStatus, RelationshipStatus, SignedFriendAccept,
-    SignedFriendRequest, UserInterest,
+    AppSettings, Circle, Comment, CommentTombstone, DirectMessage, DmTombstone, EncryptedKeyBlob,
+    FilterRule, IdentityInfo, InteractionSignal, LinkItem, MediaAsset, Peer, Post, PostSource,
+    PostTombstone, ProfileDetails, ProfileField, Reaction, RecoveryStatus, RelationshipStatus,
+    SignedFriendAccept, SignedFriendRequest, UserInterest,
 };
 use chrono::Utc;
 use ed25519_dalek::SigningKey;
@@ -23,6 +24,9 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+type RecoveryStatusRow = (Option<String>, Option<i64>, String, Option<String>, String);
+pub type LocalSyncBundle = (Vec<Post>, Vec<Comment>, Vec<Reaction>, Vec<PostTombstone>);
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -326,6 +330,18 @@ impl LocalStore {
                 size_bytes INTEGER NOT NULL,
                 is_local INTEGER NOT NULL DEFAULT 1
             );
+
+            -- 21. 已刪除私訊墓碑表（防止重連同步時復活，並供發送端推播收回通知）
+            CREATE TABLE IF NOT EXISTS dm_tombstones (
+                msg_id TEXT PRIMARY KEY,
+                peer_pubkey TEXT NOT NULL,
+                sender_pubkey TEXT NOT NULL,
+                recipient_pubkey TEXT NOT NULL,
+                deleted_at INTEGER NOT NULL,
+                signature TEXT NOT NULL DEFAULT '',
+                local_only INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_dm_tombstones_peer ON dm_tombstones(peer_pubkey, deleted_at);
             ",
         )?;
 
@@ -632,16 +648,14 @@ impl LocalStore {
         let mut profile: ProfileDetails = raw
             .and_then(|s| serde_json::from_str::<ProfileDetails>(s).ok())
             .unwrap_or_default();
-        if profile.bio.value.trim().is_empty() {
-            if let Some(fb) = fallback_bio {
-                if !fb.trim().is_empty() {
+        if profile.bio.value.trim().is_empty()
+            && let Some(fb) = fallback_bio
+                && !fb.trim().is_empty() {
                     profile.bio = ProfileField {
                         value: fb.trim().to_string(),
                         visible: true,
                     };
                 }
-            }
-        }
         profile
     }
 
@@ -788,7 +802,7 @@ impl LocalStore {
     /// 讀取本機身分之忘記密碼救援設定狀態（未解鎖亦可讀取，不含任何密文與答案）。
     pub fn get_recovery_status(&self) -> Result<RecoveryStatus> {
         let conn = self.lock_conn()?;
-        let row: Option<(Option<String>, Option<i64>, String, Option<String>, String)> = conn
+        let row: Option<RecoveryStatusRow> = conn
             .query_row(
                 "SELECT recovery_key_encrypted, recovery_key_created_at, security_question, security_answer_encrypted, password_hint
                  FROM local_identity WHERE id = 1",
@@ -1132,13 +1146,12 @@ impl LocalStore {
         drop(conn);
         // 若尚無資產紀錄，比對 peers 表內已同步的 profile_json
         for peer in self.list_peers()? {
-            if let Some(ref prof) = peer.profile {
-                if prof.avatar_media_id.as_deref() == Some(media_id)
-                    || prof.cover_media_id.as_deref() == Some(media_id)
+            if let Some(ref prof) = peer.profile
+                && (prof.avatar_media_id.as_deref() == Some(media_id)
+                    || prof.cover_media_id.as_deref() == Some(media_id))
                 {
                     return Ok(Some(peer.peer_pubkey));
                 }
-            }
         }
         Ok(None)
     }
@@ -2245,11 +2258,10 @@ impl LocalStore {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        if let Some((is_local, prev_author, prev_updated)) = existing {
-            if is_local == 1 || prev_author != post.author_pubkey || prev_updated > post.updated_at {
+        if let Some((is_local, prev_author, prev_updated)) = existing
+            && (is_local == 1 || prev_author != post.author_pubkey || prev_updated > post.updated_at) {
                 return Ok(false);
             }
-        }
 
         tx.execute(
             "INSERT OR REPLACE INTO posts (post_id, author_pubkey, author_name, content_text, links_json, created_at, signature, is_local, visibility, tags_json, updated_at)
@@ -2792,11 +2804,10 @@ impl LocalStore {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        if let Some((prev_author, prev_updated)) = existing {
-            if prev_author != comment.author_pubkey || prev_updated > comment.updated_at {
+        if let Some((prev_author, prev_updated)) = existing
+            && (prev_author != comment.author_pubkey || prev_updated > comment.updated_at) {
                 return Ok(());
             }
-        }
         tx.execute(
             "INSERT OR REPLACE INTO comments (comment_id, post_id, author_pubkey, author_name, content_text, links_json, media_json, created_at, updated_at, signature, is_local)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -2987,7 +2998,7 @@ impl LocalStore {
         own_pubkey: &str,
         since_ts: Option<i64>,
         limit: usize,
-    ) -> Result<(Vec<Post>, Vec<Comment>, Vec<Reaction>, Vec<PostTombstone>)> {
+    ) -> Result<LocalSyncBundle> {
         let conn = self.lock_conn()?;
         let min_ts = since_ts.unwrap_or(0);
 
@@ -3177,14 +3188,13 @@ impl LocalStore {
                 )
                 .optional()?);
 
-        if let Some(a) = asset {
-            if !a.local_path.is_empty() {
+        if let Some(a) = asset
+            && !a.local_path.is_empty() {
                 let full = self.data_dir.join(&a.local_path);
                 if full.exists() {
                     return Ok(Some((a, full)));
                 }
             }
-        }
         Ok(None)
     }
 
@@ -3345,6 +3355,14 @@ impl LocalStore {
         let links_json = serde_json::to_string(&dm.links)?;
         let media_json = serde_json::to_string(&dm.media)?;
         let conn = self.lock_conn()?;
+        let tombstoned: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM dm_tombstones WHERE msg_id = ?1",
+            params![dm.msg_id],
+            |r| r.get(0),
+        )?;
+        if tombstoned > 0 {
+            return Ok(false);
+        }
         let exists: i64 = conn.query_row(
             "SELECT COUNT(*) FROM direct_messages WHERE msg_id = ?1",
             params![dm.msg_id],
@@ -3563,6 +3581,242 @@ impl LocalStore {
             )
             .optional()?;
         Ok(row)
+    }
+
+    /// 刪除單則私訊；若為本人發送的訊息，額外建立簽章墓碑以便同步收回對方對話內的該則私訊。
+    pub fn delete_dm_message(
+        &self,
+        signing_key: &SigningKey,
+        msg_id: &str,
+    ) -> Result<(String, Option<DmTombstone>)> {
+        let my_pubkey = pubkey_hex(signing_key);
+        let media_paths: Vec<String>;
+        let peer_pubkey: String;
+        let tombstone_opt: Option<DmTombstone>;
+        {
+            let mut conn = self.lock_conn()?;
+            let tx = conn.transaction()?;
+            let row: Option<(String, String, String)> = tx
+                .query_row(
+                    "SELECT peer_pubkey, sender_pubkey, recipient_pubkey
+                     FROM direct_messages
+                     WHERE msg_id = ?1",
+                    params![msg_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let Some((peer_pk, sender_pk, recipient_pk)) = row else {
+                return Err(HereonError::NotFound("找不到欲刪除的私訊".to_string()));
+            };
+            peer_pubkey = peer_pk;
+            {
+                let mut stmt = tx.prepare(
+                    "SELECT local_path FROM dm_media_assets WHERE msg_id = ?1 AND local_path != ''",
+                )?;
+                media_paths = stmt
+                    .query_map(params![msg_id], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+            }
+            let deleted_at = Utc::now().timestamp();
+            if sender_pk == my_pubkey {
+                let mut t = DmTombstone {
+                    msg_id: msg_id.to_string(),
+                    sender_pubkey: sender_pk.clone(),
+                    recipient_pubkey: recipient_pk.clone(),
+                    deleted_at,
+                    signature: String::new(),
+                };
+                t.signature = sign_dm_tombstone(signing_key, &t);
+                tx.execute(
+                    "INSERT OR REPLACE INTO dm_tombstones
+                        (msg_id, peer_pubkey, sender_pubkey, recipient_pubkey, deleted_at, signature, local_only)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+                    params![
+                        t.msg_id,
+                        peer_pubkey,
+                        t.sender_pubkey,
+                        t.recipient_pubkey,
+                        t.deleted_at,
+                        t.signature,
+                    ],
+                )?;
+                tombstone_opt = Some(t);
+            } else {
+                tx.execute(
+                    "INSERT OR REPLACE INTO dm_tombstones
+                        (msg_id, peer_pubkey, sender_pubkey, recipient_pubkey, deleted_at, signature, local_only)
+                     VALUES (?1, ?2, ?3, ?4, ?5, '', 1)",
+                    params![msg_id, peer_pubkey, sender_pk, recipient_pk, deleted_at],
+                )?;
+                tombstone_opt = None;
+            }
+            tx.execute(
+                "DELETE FROM dm_media_assets WHERE msg_id = ?1",
+                params![msg_id],
+            )?;
+            tx.execute(
+                "DELETE FROM direct_messages WHERE msg_id = ?1",
+                params![msg_id],
+            )?;
+            tx.commit()?;
+        }
+        for rel in media_paths {
+            let _ = std::fs::remove_file(self.data_dir.join(rel));
+        }
+        Ok((peer_pubkey, tombstone_opt))
+    }
+
+    /// 清空本機與指定好友的一對一私訊對話（僅清除本機紀錄與附件，並寫入本機墓碑防止重連同步復活）。
+    pub fn clear_dm_conversation(&self, peer_pubkey: &str) -> Result<usize> {
+        let clean_peer = peer_pubkey.trim().to_ascii_lowercase();
+        let media_paths: Vec<String>;
+        let deleted_count: usize;
+        {
+            let mut conn = self.lock_conn()?;
+            let tx = conn.transaction()?;
+            let msgs: Vec<(String, String, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT msg_id, sender_pubkey, recipient_pubkey
+                     FROM direct_messages
+                     WHERE peer_pubkey = ?1",
+                )?;
+                
+                stmt
+                    .query_map(params![clean_peer], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            {
+                let mut stmt = tx.prepare(
+                    "SELECT local_path FROM dm_media_assets
+                     WHERE local_path != ''
+                       AND msg_id IN (SELECT msg_id FROM direct_messages WHERE peer_pubkey = ?1)",
+                )?;
+                media_paths = stmt
+                    .query_map(params![clean_peer], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+            }
+            let now = Utc::now().timestamp();
+            for (msg_id, sender_pk, recipient_pk) in &msgs {
+                tx.execute(
+                    "INSERT OR IGNORE INTO dm_tombstones
+                        (msg_id, peer_pubkey, sender_pubkey, recipient_pubkey, deleted_at, signature, local_only)
+                     VALUES (?1, ?2, ?3, ?4, ?5, '', 1)",
+                    params![msg_id, clean_peer, sender_pk, recipient_pk, now],
+                )?;
+            }
+            tx.execute(
+                "DELETE FROM dm_media_assets
+                 WHERE msg_id IN (SELECT msg_id FROM direct_messages WHERE peer_pubkey = ?1)",
+                params![clean_peer],
+            )?;
+            deleted_count = tx.execute(
+                "DELETE FROM direct_messages WHERE peer_pubkey = ?1",
+                params![clean_peer],
+            )?;
+            tx.commit()?;
+        }
+        for rel in media_paths {
+            let _ = std::fs::remove_file(self.data_dir.join(rel));
+        }
+        Ok(deleted_count)
+    }
+
+    /// 套用遠端發送方傳來的簽章刪除私訊墓碑，若本機存有該則私訊則一併清除並回傳 `true`。
+    pub fn apply_remote_dm_tombstone(
+        &self,
+        own_pubkey: &str,
+        tombstone: &DmTombstone,
+    ) -> Result<bool> {
+        if !verify_dm_tombstone(tombstone) {
+            return Err(HereonError::Crypto("刪除私訊墓碑簽章驗證失敗".to_string()));
+        }
+        if tombstone.recipient_pubkey != own_pubkey {
+            return Ok(false);
+        }
+        let clean_peer = tombstone.sender_pubkey.trim().to_ascii_lowercase();
+        let media_paths: Vec<String>;
+        let deleted: bool;
+        {
+            let mut conn = self.lock_conn()?;
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT OR IGNORE INTO dm_tombstones
+                    (msg_id, peer_pubkey, sender_pubkey, recipient_pubkey, deleted_at, signature, local_only)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+                params![
+                    tombstone.msg_id,
+                    clean_peer,
+                    tombstone.sender_pubkey,
+                    tombstone.recipient_pubkey,
+                    tombstone.deleted_at,
+                    tombstone.signature,
+                ],
+            )?;
+            let existing_sender: Option<String> = tx
+                .query_row(
+                    "SELECT sender_pubkey FROM direct_messages WHERE msg_id = ?1",
+                    params![tombstone.msg_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if existing_sender.as_deref() == Some(tombstone.sender_pubkey.as_str()) {
+                {
+                    let mut stmt = tx.prepare(
+                        "SELECT local_path FROM dm_media_assets WHERE msg_id = ?1 AND local_path != ''",
+                    )?;
+                    media_paths = stmt
+                        .query_map(params![tombstone.msg_id], |r| r.get::<_, String>(0))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                }
+                tx.execute(
+                    "DELETE FROM dm_media_assets WHERE msg_id = ?1",
+                    params![tombstone.msg_id],
+                )?;
+                tx.execute(
+                    "DELETE FROM direct_messages WHERE msg_id = ?1",
+                    params![tombstone.msg_id],
+                )?;
+                deleted = true;
+            } else {
+                media_paths = Vec::new();
+                deleted = false;
+            }
+            tx.commit()?;
+        }
+        for rel in media_paths {
+            let _ = std::fs::remove_file(self.data_dir.join(rel));
+        }
+        Ok(deleted)
+    }
+
+    /// 取得傳送給指定好友之本人發起私訊刪除墓碑，供 P2P 連線同步套用收回。
+    pub fn list_dm_tombstones_for_sync(
+        &self,
+        own_pubkey: &str,
+        peer_pubkey: &str,
+        limit: usize,
+    ) -> Result<Vec<DmTombstone>> {
+        let clean_peer = peer_pubkey.trim().to_ascii_lowercase();
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT msg_id, sender_pubkey, recipient_pubkey, deleted_at, signature
+             FROM dm_tombstones
+             WHERE peer_pubkey = ?1 AND sender_pubkey = ?2 AND local_only = 0 AND signature != ''
+             ORDER BY deleted_at DESC
+             LIMIT ?3",
+        )?;
+        let rows = stmt
+            .query_map(params![clean_peer, own_pubkey, limit as i64], |r| {
+                Ok(DmTombstone {
+                    msg_id: r.get(0)?,
+                    sender_pubkey: r.get(1)?,
+                    recipient_pubkey: r.get(2)?,
+                    deleted_at: r.get(3)?,
+                    signature: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     /// 記錄本人貼文已被某位好友讀取／同步觸及（嚴格排除本人重複計入）。
@@ -3825,14 +4079,13 @@ impl LocalStore {
                 for entry in std::fs::read_dir(&self.media_dir)? {
                     let entry = entry?;
                     let path = entry.path();
-                    if path.is_file() {
-                        if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+                    if path.is_file()
+                        && let Some(name) = path.file_name().and_then(|s| s.to_str()) {
                             zip.start_file(format!("media/{name}"), options)
                                 .map_err(|e| HereonError::Backup(format!("寫入備份媒體失敗：{e}")))?;
                             let bytes = std::fs::read(&path)?;
                             zip.write_all(&bytes)?;
                         }
-                    }
                 }
             }
             zip.finish()
@@ -3919,11 +4172,10 @@ impl LocalStore {
 
         for entry in std::fs::read_dir(stage_dir.join("media"))? {
             let entry = entry?;
-            if entry.path().is_file() {
-                if let Some(name) = entry.path().file_name() {
+            if entry.path().is_file()
+                && let Some(name) = entry.path().file_name() {
                     std::fs::copy(entry.path(), target_data_dir.join("media").join(name))?;
                 }
-            }
         }
 
         let _ = std::fs::remove_dir_all(&stage_dir);

@@ -1,3 +1,9 @@
+import {
+  formatRelativeTimeForLocale,
+  formatText,
+  getStoredLocale,
+  translateBackendError,
+} from './i18n';
 import type {
   AiConfigResponse,
   AiToolDefinition,
@@ -28,16 +34,22 @@ import type {
 } from './types';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('X-HereOn-CSRF')) {
+    headers.set('X-HereOn-CSRF', '1');
+  }
   const res = await fetch(url, {
     credentials: 'include',
     cache: 'no-store',
     ...init,
+    headers,
   });
   if (!res.ok) {
-    let msg = `請求失敗（HTTP ${res.status}）`;
+    const locale = getStoredLocale();
+    let msg = formatText(locale, 'error.httpStatus', { status: res.status });
     try {
       const data = await res.json();
-      if (data?.error) msg = data.error;
+      if (data?.error) msg = translateBackendError(locale, String(data.error));
     } catch {
       // 忽略非 JSON 錯誤體
     }
@@ -60,6 +72,7 @@ function uploadFormWithProgress<T>(
     const xhr = new XMLHttpRequest();
     xhr.open(method, url, true);
     xhr.withCredentials = true;
+    xhr.setRequestHeader('X-HereOn-CSRF', '1');
 
     xhr.upload.onprogress = (ev) => {
       if (onProgress && ev.lengthComputable && ev.total > 0) {
@@ -80,16 +93,20 @@ function uploadFormWithProgress<T>(
         onProgress?.(100);
         resolve(parsed as T);
       } else {
-        const errMsg =
-          (parsed && typeof parsed === 'object' && 'error' in parsed
+        const locale = getStoredLocale();
+        const rawErr =
+          parsed && typeof parsed === 'object' && 'error' in parsed
             ? String((parsed as { error?: unknown }).error || '')
-            : '') || `上傳失敗（HTTP ${xhr.status}）`;
+            : '';
+        const errMsg = rawErr
+          ? translateBackendError(locale, rawErr)
+          : formatText(locale, 'error.httpStatus', { status: xhr.status });
         reject(new Error(errMsg));
       }
     };
 
     xhr.onerror = () => {
-      reject(new Error('網路連線異常，上傳失敗'));
+      reject(new Error(formatText(getStoredLocale(), 'common.unknownError')));
     };
 
     xhr.send(form);
@@ -246,6 +263,16 @@ export const api = {
   markConversationRead: (peerPubkey: string) =>
     requestJson<void>(`/api/messages/${encodeURIComponent(peerPubkey)}/read`, {
       method: 'POST',
+    }),
+
+  deleteDirectMessage: (msgId: string) =>
+    requestJson<void>(`/api/messages/item/${encodeURIComponent(msgId)}`, {
+      method: 'DELETE',
+    }),
+
+  clearConversation: (peerPubkey: string) =>
+    requestJson<{ deleted: number }>(`/api/messages/${encodeURIComponent(peerPubkey)}`, {
+      method: 'DELETE',
     }),
 
   getFeed: (params: {
@@ -574,14 +601,18 @@ export const api = {
     const res = await fetch('/api/backup/export', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HereOn-CSRF': '1',
+      },
       body: JSON.stringify({ password }),
     });
     if (!res.ok) {
-      let msg = '匯出備份失敗';
+      const locale = getStoredLocale();
+      let msg = formatText(locale, 'error.exportBackupFailed');
       try {
         const d = await res.json();
-        if (d?.error) msg = d.error;
+        if (d?.error) msg = translateBackendError(locale, String(d.error));
       } catch {
         // ignore
       }
@@ -602,17 +633,7 @@ export const api = {
 };
 
 export function formatRelativeTime(ts: number): string {
-  const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
-  if (diff < 60) return '剛剛';
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分鐘前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小時前`;
-  const d = new Date(ts * 1000);
-  return d.toLocaleString('zh-TW', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatRelativeTimeForLocale(getStoredLocale(), ts);
 }
 
 export function shortPubkey(pk: string): string {

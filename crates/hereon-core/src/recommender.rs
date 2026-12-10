@@ -8,8 +8,8 @@ use crate::db::LocalStore;
 use crate::error::Result;
 use crate::feed::{EphemeralStore, merge_single_reactions_for_target};
 use crate::models::{
-    FeedItem, FeedQueryOptions, FeedResult, FilterRule, Peer, Post, RecommenderProfile,
-    RelationshipStatus, UserInterest,
+    FeedItem, FeedQueryOptions, FeedResult, FilterRule, Peer, Post, RecommendationReasonItem,
+    RecommenderProfile, RelationshipStatus, UserInterest,
 };
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
@@ -52,7 +52,7 @@ pub fn extract_keywords(text: &str, tags: &[String], link_titles: &[String]) -> 
         }
     }
 
-    // 2. 繁體中文連續字元片語切分（2 字與 3 字滑動詞元）
+    // 2. 中日漢字連續字元片語切分（2 字與 3 字滑動詞元）及日文片假名詞彙
     let mut cjk_run: Vec<char> = Vec::new();
     let flush_cjk = |run: &mut Vec<char>, push: &mut dyn FnMut(String)| {
         if run.len() >= 2 {
@@ -69,14 +69,28 @@ pub fn extract_keywords(text: &str, tags: &[String], link_titles: &[String]) -> 
         run.clear();
     };
 
+    let mut katakana_run: Vec<char> = Vec::new();
+    let flush_katakana = |run: &mut Vec<char>, push: &mut dyn FnMut(String)| {
+        if run.len() >= 2 {
+            push(run.iter().collect());
+        }
+        run.clear();
+    };
+
     for ch in combined.chars() {
         if ('\u{4E00}'..='\u{9FFF}').contains(&ch) {
             cjk_run.push(ch);
+            flush_katakana(&mut katakana_run, &mut push_kw);
+        } else if ('\u{30A0}'..='\u{30FF}').contains(&ch) && ch != '・' {
+            katakana_run.push(ch);
+            flush_cjk(&mut cjk_run, &mut push_kw);
         } else {
             flush_cjk(&mut cjk_run, &mut push_kw);
+            flush_katakana(&mut katakana_run, &mut push_kw);
         }
     }
     flush_cjk(&mut cjk_run, &mut push_kw);
+    flush_katakana(&mut katakana_run, &mut push_kw);
 
     out.truncate(18);
     out
@@ -120,14 +134,13 @@ pub fn build_recommended_feed(
     for post in store.list_persisted_posts(settings.cache_peer_posts, 500)? {
         if post.author_pubkey == own_pubkey {
             candidate_posts.insert(post.post_id.clone(), post);
-        } else if let Some(peer) = peer_map.get(&post.author_pubkey) {
-            if peer.is_allowed
+        } else if let Some(peer) = peer_map.get(&post.author_pubkey)
+            && peer.is_allowed
                 && peer.relationship == RelationshipStatus::Accepted
                 && !store.is_post_tombstoned(&post.post_id)?
             {
                 candidate_posts.insert(post.post_id.clone(), post);
             }
-        }
     }
 
     // 2. 在線正式好友記憶體貼文
@@ -230,11 +243,10 @@ pub fn build_recommended_feed(
     let mut items: Vec<FeedItem> = Vec::new();
 
     for post in candidate_posts.into_values() {
-        if let Some(ref target_pk) = target_author {
-            if post.author_pubkey != *target_pk {
+        if let Some(ref target_pk) = target_author
+            && post.author_pubkey != *target_pk {
                 continue;
             }
-        }
         let is_self = post.author_pubkey == own_pubkey;
         let is_discovery = discovery_ids.contains(&post.post_id);
         let peer_opt = peer_map.get(&post.author_pubkey);
@@ -331,7 +343,7 @@ pub fn build_recommended_feed(
         };
 
         // === 白箱透明分數計算 ===
-        let (score, reasons) = score_post_transparently(
+        let (score, reasons, reason_items) = score_post_transparently(
             &post,
             now,
             &settings,
@@ -375,6 +387,7 @@ pub fn build_recommended_feed(
             display_author_name,
             recommendation_score: Some(score),
             recommendation_reasons: reasons,
+            recommendation_reason_items: reason_items,
             is_public_discovery: is_discovery,
             reach_count,
             comment_reactions,
@@ -413,8 +426,9 @@ fn score_post_transparently(
     is_discovery: bool,
     reaction_count: usize,
     comment_count: usize,
-) -> (f64, Vec<String>) {
+) -> (f64, Vec<String>, Vec<RecommendationReasonItem>) {
     let mut reasons: Vec<String> = Vec::new();
+    let mut reason_items: Vec<RecommendationReasonItem> = Vec::new();
     let age_hours = ((now - post.created_at).max(0) as f64) / 3600.0;
     let freshness = (-age_hours / 36.0).exp() * 3.0 * settings.rec_freshness_weight;
 
@@ -448,8 +462,16 @@ fn score_post_transparently(
         if w > 0.0 {
             if is_manual {
                 reasons.push(format!("符合自訂興趣「{kw}」"));
+                reason_items.push(RecommendationReasonItem {
+                    code: "manual_interest".to_string(),
+                    param: Some(kw),
+                });
             } else {
                 reasons.push(format!("符合近期瀏覽關鍵字「{kw}」"));
+                reason_items.push(RecommendationReasonItem {
+                    code: "learned_interest".to_string(),
+                    param: Some(kw),
+                });
             }
         }
     }
@@ -464,22 +486,42 @@ fn score_post_transparently(
         "video" if has_video => {
             media_base += 2.8;
             reasons.push("影音優先推薦".to_string());
+            reason_items.push(RecommendationReasonItem {
+                code: "prefer_video".to_string(),
+                param: None,
+            });
         }
         "image" if has_image => {
             media_base += 2.2;
             reasons.push("相片優先推薦".to_string());
+            reason_items.push(RecommendationReasonItem {
+                code: "prefer_image".to_string(),
+                param: None,
+            });
         }
         "text" if post.media.is_empty() => {
             media_base += 1.6;
             reasons.push("純文字深度閱讀".to_string());
+            reason_items.push(RecommendationReasonItem {
+                code: "prefer_text".to_string(),
+                param: None,
+            });
         }
         _ => {
             if has_video && video_signal_count >= 2 {
                 media_base += 1.8;
                 reasons.push("依你常看影音推薦".to_string());
+                reason_items.push(RecommendationReasonItem {
+                    code: "habit_video".to_string(),
+                    param: None,
+                });
             } else if has_image && image_signal_count >= 2 {
                 media_base += 1.2;
                 reasons.push("圖文精彩內容".to_string());
+                reason_items.push(RecommendationReasonItem {
+                    code: "habit_image".to_string(),
+                    param: None,
+                });
             } else if has_video || has_image {
                 media_base += 0.6;
             }
@@ -496,6 +538,10 @@ fn score_post_transparently(
     };
     if raw_aff >= 2.0 {
         reasons.push("常互動好友".to_string());
+        reason_items.push(RecommendationReasonItem {
+            code: "close_friend".to_string(),
+            param: None,
+        });
     }
 
     // 本機互動熱度微調
@@ -503,6 +549,10 @@ fn score_post_transparently(
 
     let penalty = if disliked_posts.contains(&post.post_id) {
         reasons.push("已依「減少推薦」降權".to_string());
+        reason_items.push(RecommendationReasonItem {
+            code: "not_interested_penalty".to_string(),
+            param: None,
+        });
         -12.0
     } else {
         0.0
@@ -510,11 +560,19 @@ fn score_post_transparently(
 
     if is_discovery {
         reasons.push("好友圈公開探索".to_string());
+        reason_items.push(RecommendationReasonItem {
+            code: "public_discovery".to_string(),
+            param: None,
+        });
     }
     if reasons.is_empty() {
         reasons.push("近期最新動態".to_string());
+        reason_items.push(RecommendationReasonItem {
+            code: "recent_latest".to_string(),
+            param: None,
+        });
     }
 
     let total = freshness + interest_score + media_score + affinity_score + engagement + penalty;
-    ((total * 100.0).round() / 100.0, reasons)
+    ((total * 100.0).round() / 100.0, reasons, reason_items)
 }

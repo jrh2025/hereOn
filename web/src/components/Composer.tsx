@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Globe, Hash, ImagePlus, Link2, Lock, Send, Video, X } from 'lucide-react';
 import { api } from '../api';
+import { useI18n } from '../i18n';
 import {
   formatBytesCompact,
   isImageCompressionEnabled,
@@ -17,6 +18,7 @@ interface Props {
 const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v|3gp|mkv|avi)$/i;
 
 export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
+  const { t } = useI18n();
   const [content, setContent] = useState('');
   const [visibility, setVisibility] = useState<'friends' | 'public'>('friends');
   const [files, setFiles] = useState<File[]>([]);
@@ -55,7 +57,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
     e.preventDefault();
     setError(null);
     if (!content.trim() && files.length === 0) {
-      setError('請輸入貼文文字或選取相片／影片');
+      setError(t('composer.needContent'));
       return;
     }
     setSubmitting(true);
@@ -76,7 +78,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
       setVisibility('friends');
       onPublished();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '發佈失敗');
+      setError(err instanceof Error ? err.message : t('composer.publishFailed'));
     } finally {
       setSubmitting(false);
       setUploadProgress(null);
@@ -92,7 +94,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
         value={content}
         onChange={(e) => setContent(e.target.value)}
         rows={compact ? 3 : 3}
-        placeholder="分享現在的心情或動態…直接貼上網址就會自動變成超連結"
+        placeholder={t('composer.placeholder')}
         className="w-full resize-none bg-transparent text-sm sm:text-base outline-none placeholder:text-[var(--text-muted)] leading-relaxed"
       />
 
@@ -104,7 +106,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
               className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] text-[var(--accent)] max-w-full"
             >
               <Link2 className="w-3 h-3 shrink-0" />
-              <span className="truncate max-w-[240px]">已偵測超連結：{url}</span>
+              <span className="truncate max-w-[240px]">{t('composer.detectedLink', { url })}</span>
             </span>
           ))}
         </div>
@@ -144,9 +146,14 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
                 }}
                 className="h-3.5 w-3.5 accent-[var(--accent)] cursor-pointer"
               />
-              <span>自動壓縮相片（省流量且上傳更快）</span>
+              <span>{t('composer.compressImages')}</span>
             </label>
-            <span>共 {files.length} 檔 · {formatBytesCompact(files.reduce((sum, f) => sum + f.size, 0))}</span>
+            <span>
+              {t('composer.filesSummary', {
+                count: files.length,
+                size: formatBytesCompact(files.reduce((sum, f) => sum + f.size, 0)),
+              })}
+            </span>
           </div>
         </div>
       )}
@@ -154,7 +161,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
       {uploadProgress !== null && (
         <div className="mt-2.5 space-y-1">
           <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
-            <span>正在上傳相片／影片…</span>
+            <span>{t('composer.uploading')}</span>
             <span>{uploadProgress}%</span>
           </div>
           <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
@@ -174,7 +181,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
         <div className="flex items-center gap-1.5">
           <label className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium bg-[var(--surface-muted)] hover:opacity-85 cursor-pointer transition">
             <ImagePlus className="w-4 h-4 text-[var(--accent)]" />
-            <span>相片</span>
+            <span>{t('composer.photo')}</span>
             <input
               type="file"
               accept="image/*"
@@ -188,7 +195,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
           </label>
           <label className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium bg-[var(--surface-muted)] hover:opacity-85 cursor-pointer transition">
             <Video className="w-4 h-4 text-[var(--accent)]" />
-            <span>影片</span>
+            <span>{t('composer.video')}</span>
             <input
               type="file"
               accept="video/*"
@@ -203,7 +210,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
           <button
             type="button"
             onClick={() => setVisibility((v) => (v === 'friends' ? 'public' : 'friends'))}
-            title="切換貼文對象：只給好友看，或是公開分享讓朋友的朋友也能發現"
+            title={t('composer.visibilityTitle')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border transition cursor-pointer ${
               visibility === 'public'
                 ? 'border-sky-500/50 bg-sky-500/12 text-sky-700 dark:text-sky-300'
@@ -213,12 +220,12 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
             {visibility === 'public' ? (
               <>
                 <Globe className="w-3.5 h-3.5" />
-                <span>公開分享</span>
+                <span>{t('composer.visibilityPublic')}</span>
               </>
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                <span>只給好友看</span>
+                <span>{t('composer.visibilityFriends')}</span>
               </>
             )}
           </button>
@@ -231,7 +238,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
           className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-4 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer disabled:opacity-60"
         >
           <Send className="w-3.5 h-3.5" />
-          {submitting ? '發佈中…' : '發佈'}
+          {submitting ? t('composer.publishing') : t('composer.publish')}
         </button>
       </div>
       {(visibility === 'public' || /#[A-Za-z0-9_\u4e00-\u9fff]+/.test(content)) && (
@@ -239,7 +246,7 @@ export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
           {visibility === 'public' && (
             <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
               <Globe className="w-3 h-3" />
-              這篇貼文將會出現在朋友的朋友的「為你推薦」動態裡
+              {t('composer.publicHint')}
             </span>
           )}
           {Array.from(

@@ -19,6 +19,8 @@ import {
   Wifi,
 } from 'lucide-react';
 import { api } from '../api';
+import { useI18n } from '../i18n';
+import { LanguageSelector } from './LanguageSelector';
 import {
   clearLoginCredentials,
   downloadBlobSafely,
@@ -40,6 +42,7 @@ interface Props {
   identity: IdentityInfo;
   settings: AppSettings;
   recovery?: RecoveryStatus;
+  appVersion?: string;
   darkMode: boolean;
   fontScale: number;
   onToggleDark: () => void;
@@ -56,6 +59,7 @@ export const SettingsPanel: React.FC<Props> = ({
   identity,
   settings,
   recovery,
+  appVersion,
   darkMode,
   fontScale,
   onToggleDark,
@@ -67,6 +71,7 @@ export const SettingsPanel: React.FC<Props> = ({
   onLocked,
   onToast,
 }) => {
+  const { t, formatDateTime } = useI18n();
   const [lanQr, setLanQr] = useState<LanQrPayload | null>(null);
   const [authCaps, setAuthCaps] = useState(() => getAuthCapabilities());
   const [pendingAuthAction, setPendingAuthAction] = useState<'auto' | 'bio' | null>(null);
@@ -120,11 +125,7 @@ export const SettingsPanel: React.FC<Props> = ({
       strict_ephemeral_mode: !settings.strict_ephemeral_mode,
     });
     onSettingsUpdated(next);
-    onToast(
-      next.strict_ephemeral_mode
-        ? '已開啟嚴格即時模式：好友離線將自動從記憶體清除動態'
-        : '已關閉嚴格離線清除'
-    );
+    onToast(next.strict_ephemeral_mode ? t('settings.strictOn') : t('settings.strictOff'));
   };
 
   const handleToggleCache = async () => {
@@ -133,11 +134,7 @@ export const SettingsPanel: React.FC<Props> = ({
       cache_peer_posts: !settings.cache_peer_posts,
     });
     onSettingsUpdated(next);
-    onToast(
-      next.cache_peer_posts
-        ? '已啟用本機閱讀快取模式（支援 FTS5 搜尋與簽章刪文同步）'
-        : '已關閉本機閱讀快取模式'
-    );
+    onToast(next.cache_peer_posts ? t('settings.cacheOn') : t('settings.cacheOff'));
   };
 
   const handleToggleDirectOnly = async () => {
@@ -146,7 +143,7 @@ export const SettingsPanel: React.FC<Props> = ({
       direct_only_p2p: !settings.direct_only_p2p,
     });
     onSettingsUpdated(next);
-    onToast('已更新網路設定，重新解鎖後生效');
+    onToast(t('settings.directOnlyToast'));
   };
 
   const handleToggleFriendRecommendations = async () => {
@@ -156,21 +153,19 @@ export const SettingsPanel: React.FC<Props> = ({
     });
     onSettingsUpdated(next);
     onToast(
-      next.allow_friend_recommendations
-        ? '已開啟：共同好友可在不同網路時互相推薦認識'
-        : '已關閉好友間交叉推薦',
+      next.allow_friend_recommendations ? t('settings.allowRecOn') : t('settings.allowRecOff'),
     );
   };
 
   const handleClearCache = async () => {
     const res = await api.clearPeerCache();
-    onToast(`已清空 ${res.removed_posts} 筆好友快取貼文與暫存媒體`);
+    onToast(t('settings.clearedCacheToast', { count: res.removed_posts }));
   };
 
   const handleExportBackup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!backupPw) {
-      onToast('請先設定備份檔案保護密碼');
+      onToast(t('settings.exportNeedPw'));
       return;
     }
     setBusy(true);
@@ -181,9 +176,9 @@ export const SettingsPanel: React.FC<Props> = ({
         `hereon-backup-${new Date().toISOString().slice(0, 10)}.hereon-backup`,
       );
       setBackupPw('');
-      onToast('已匯出單檔加密備份（含 SQLite 資料庫與所有本機媒體）');
+      onToast(t('settings.exportSuccessToast'));
     } catch (err) {
-      onToast(err instanceof Error ? err.message : '匯出失敗');
+      onToast(err instanceof Error ? err.message : t('settings.exportFailed'));
     } finally {
       setBusy(false);
     }
@@ -192,16 +187,16 @@ export const SettingsPanel: React.FC<Props> = ({
   const handleRestoreBackup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!restoreFile || !restorePw) {
-      onToast('請選取備份檔案並輸入密碼');
+      onToast(t('settings.restoreNeedBoth'));
       return;
     }
     setBusy(true);
     try {
-      const res = await api.restoreBackup(restoreFile, restorePw);
-      onToast(res.message);
+      await api.restoreBackup(restoreFile, restorePw);
+      onToast(t('unlock.restoreSuccessNotice'));
       setTimeout(() => window.location.reload(), 900);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : '還原失敗');
+      onToast(err instanceof Error ? err.message : t('settings.restoreFailed'));
     } finally {
       setBusy(false);
     }
@@ -214,10 +209,10 @@ export const SettingsPanel: React.FC<Props> = ({
         <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-2.5">
           <h2 className="font-bold text-base flex items-center gap-2">
             <Smartphone className="w-5 h-5 text-emerald-600" />
-            手機獨立版運行中（無須電腦）
+            {t('settings.mobileRunningTitle')}
           </h2>
           <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-            你正在使用獨立版 Hereon 手機 App，好友互動、推薦偏好與相片資料都安心留在你的手機裡，外出不帶電腦也能隨時使用。
+            {t('settings.mobileRunningDesc')}
           </p>
         </section>
       ) : (
@@ -225,20 +220,20 @@ export const SettingsPanel: React.FC<Props> = ({
           <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-2.5">
             <h2 className="font-bold text-base flex items-center gap-2">
               <Smartphone className="w-5 h-5 text-emerald-600" />
-              手機獨立版 App（免開電腦就能用）
+              {t('settings.mobileAvailableTitle')}
             </h2>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              在手機安裝專屬的 <code className="px-1 py-0.5 rounded bg-[var(--surface-muted)]">Hereon-android-arm64.apk</code> 後，隨時隨地打開手機就能獨立發貼文、認識好友，完全不用搭配電腦。
+              {t('settings.mobileAvailableDesc')}
             </p>
           </section>
 
           <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
             <h2 className="font-bold text-base mb-1 flex items-center gap-2">
               <Smartphone className="w-5 h-5 text-[var(--accent)]" />
-              同一台 Wi-Fi 用手機瀏覽器共用（選用）
+              {t('settings.lanTitle')}
             </h2>
             <p className="text-xs text-[var(--text-muted)] mb-4">
-              如果想用手機瀏覽器臨時打開這台電腦的帳號，只要連著同一個 Wi-Fi 掃描這個 QR Code 即可。
+              {t('settings.lanDesc')}
             </p>
 
             {lanQr?.lan_url && lanQr.qr_svg ? (
@@ -256,18 +251,18 @@ export const SettingsPanel: React.FC<Props> = ({
                     onClick={async () => {
                       const next = await api.rotateLanQr();
                       setLanQr(next);
-                      onToast('已更新安全配對連結，舊連結將失效');
+                      onToast(t('settings.lanRotatedToast'));
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    更新配對 QR Code
+                    {t('settings.lanRotateBtn')}
                   </button>
                 </div>
               </div>
             ) : (
               <p className="text-xs text-[var(--text-muted)]">
-                目前僅開放本機視窗開啟，未開放同 Wi-Fi 裝置瀏覽。
+                {t('settings.lanLocalOnly')}
               </p>
             )}
           </section>
@@ -286,14 +281,14 @@ export const SettingsPanel: React.FC<Props> = ({
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
         <h2 className="font-bold text-base flex items-center gap-2">
           <Shield className="w-5 h-5 text-[var(--verified)]" />
-          隱私與離線閱讀設定
+          {t('settings.privacyTitle')}
         </h2>
 
         <label className="flex items-start justify-between gap-4 cursor-pointer">
           <div>
-            <p className="text-sm font-semibold">允許透過共同好友推薦認識新朋友</p>
+            <p className="text-sm font-semibold">{t('settings.allowRecTitle')}</p>
             <p className="text-xs text-[var(--text-muted)]">
-              開啟後，即使不在同一個 Wi-Fi，彼此的共同好友也能跨網路介紹你們在「你可能認識的人」遇見彼此。
+              {t('settings.allowRecDesc')}
             </p>
           </div>
           <input
@@ -306,9 +301,9 @@ export const SettingsPanel: React.FC<Props> = ({
 
         <label className="flex items-start justify-between gap-4 cursor-pointer pt-3 border-t border-[var(--border)]">
           <div>
-            <p className="text-sm font-semibold">即時限時瀏覽（好友離線即不留存）</p>
+            <p className="text-sm font-semibold">{t('settings.strictTitle')}</p>
             <p className="text-xs text-[var(--text-muted)]">
-              好友一旦離線，剛剛看過的好友貼文與相片會立即從暫存移除，不佔手機空間。
+              {t('settings.strictDesc')}
             </p>
           </div>
           <input
@@ -321,9 +316,9 @@ export const SettingsPanel: React.FC<Props> = ({
 
         <label className="flex items-start justify-between gap-4 cursor-pointer pt-3 border-t border-[var(--border)]">
           <div>
-            <p className="text-sm font-semibold">保存好友動態以供離線閱讀</p>
+            <p className="text-sm font-semibold">{t('settings.cacheTitle')}</p>
             <p className="text-xs text-[var(--text-muted)]">
-              開啟後，好友不在線上時也能重溫過去貼文與搜尋內容；若作者刪文仍會自動同步刪除。
+              {t('settings.cacheDesc')}
             </p>
           </div>
           <input
@@ -338,10 +333,10 @@ export const SettingsPanel: React.FC<Props> = ({
           <div>
             <p className="text-sm font-semibold flex items-center gap-1.5">
               <Wifi className="w-4 h-4 text-[var(--accent)]" />
-              僅限直接連線（關閉跨網路協助連線）
+              {t('settings.directOnlyTitle')}
             </p>
             <p className="text-xs text-[var(--text-muted)]">
-              預設保持關閉，這樣不同 Wi-Fi 或使用 4G/5G 行動網路的好友都能順利互相傳送貼文與邀請。
+              {t('settings.directOnlyDesc')}
             </p>
           </div>
           <input
@@ -359,41 +354,49 @@ export const SettingsPanel: React.FC<Props> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-3.5 py-2 text-xs font-medium text-red-600 hover:bg-red-500/10 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            清空已保存的好友動態
+            {t('settings.clearCacheBtn')}
           </button>
         </div>
       </section>
 
-      {/* 外觀與字體縮放 */}
+      {/* 外觀、語言與字體縮放 */}
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <h2 className="font-bold text-base">外觀主題與閱讀字級</h2>
+        <h2 className="font-bold text-base">{t('settings.appearanceTitle')}</h2>
 
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">顯示主題</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium">{t('app.language')}</p>
+            <p className="text-[11px] text-[var(--text-muted)]">{t('app.languageDesc')}</p>
+          </div>
+          <LanguageSelector />
+        </div>
+
+        <div className="flex items-center justify-between pt-3 border-t border-[var(--border)]">
+          <span className="text-sm font-medium">{t('settings.themeLabel')}</span>
           <button
             type="button"
             onClick={onToggleDark}
             className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] px-3.5 py-2 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
           >
             {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            {darkMode ? '切換回日光紙感主題' : '切換為夜間深色模式'}
+            {darkMode ? t('settings.themeToLight') : t('settings.themeToDark')}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
           <span className="text-sm font-medium flex items-center gap-1.5">
             <Type className="w-4 h-4" />
-            介面字體大小
+            {t('settings.fontSizeLabel')}
           </span>
           <div className="flex gap-1.5">
             {[
-              { label: '小', val: 0.9 },
-              { label: '標準', val: 1 },
-              { label: '大', val: 1.12 },
-              { label: '特大', val: 1.25 },
+              { label: t('settings.fontSmall'), val: 0.9 },
+              { label: t('settings.fontNormal'), val: 1 },
+              { label: t('settings.fontLarge'), val: 1.12 },
+              { label: t('settings.fontXLarge'), val: 1.25 },
             ].map((opt) => (
               <button
-                key={opt.label}
+                key={opt.val}
                 type="button"
                 onClick={() => onChangeFontScale(opt.val)}
                 className={`rounded-xl px-3 py-1.5 text-xs font-medium border cursor-pointer ${
@@ -413,15 +416,15 @@ export const SettingsPanel: React.FC<Props> = ({
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
         <h2 className="font-bold text-base flex items-center gap-2">
           <KeyRound className="w-5 h-5 text-[var(--accent)]" />
-          登入與快速解鎖設定
+          {t('settings.authTitle')}
         </h2>
 
         <div className="space-y-3">
           <label className="flex items-start justify-between gap-4 cursor-pointer">
             <div>
-              <p className="text-sm font-semibold">記住密碼並自動登入</p>
+              <p className="text-sm font-semibold">{t('settings.autoLoginTitle')}</p>
               <p className="text-xs text-[var(--text-muted)]">
-                開啟 Hereon 時自動登入你的個人空間，不必每次手動輸入密碼。
+                {t('settings.autoLoginDesc')}
               </p>
             </div>
             <input
@@ -432,13 +435,13 @@ export const SettingsPanel: React.FC<Props> = ({
                 if (!nextAuto) {
                   updateAuthPreferences(false, authCaps.biometricEnabled);
                   setAuthCaps(getAuthCapabilities());
-                  onToast('已關閉自動登入');
+                  onToast(t('settings.autoLoginOff'));
                   return;
                 }
                 if (authCaps.hasSavedPassword) {
                   updateAuthPreferences(true, authCaps.biometricEnabled);
                   setAuthCaps(getAuthCapabilities());
-                  onToast('已開啟記憶密碼自動登入');
+                  onToast(t('settings.autoLoginOn'));
                 } else {
                   setPendingAuthAction('auto');
                   setVerifyPwInput('');
@@ -458,14 +461,14 @@ export const SettingsPanel: React.FC<Props> = ({
                 <div>
                   <p className="text-sm font-semibold flex items-center gap-1.5">
                     <Fingerprint className="w-4 h-4 text-[var(--accent)]" />
-                    使用手機指紋／人臉辨識登入
+                    {t('settings.bioLoginTitle')}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">
-                    開啟後，進入 App 時會先要求驗證指紋或人臉才登入。
+                    {t('settings.bioLoginDesc')}
                   </p>
                   {authCaps.biometricStatus === 'none_enrolled' && (
                     <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-                      手機尚未設定指紋或人臉，請先至手機系統「設定 → 密碼與安全性」註冊。
+                      {t('settings.bioNotEnrolled')}
                     </p>
                   )}
                 </div>
@@ -478,13 +481,13 @@ export const SettingsPanel: React.FC<Props> = ({
                     if (!nextBio) {
                       updateAuthPreferences(authCaps.autoLoginEnabled, false);
                       setAuthCaps(getAuthCapabilities());
-                      onToast('已關閉指紋／人臉登入');
+                      onToast(t('settings.bioOff'));
                       return;
                     }
                     if (authCaps.hasSavedPassword) {
                       updateAuthPreferences(authCaps.autoLoginEnabled, true);
                       setAuthCaps(getAuthCapabilities());
-                      onToast('已開啟手機指紋／人臉快速登入');
+                      onToast(t('settings.bioOn'));
                     } else {
                       setPendingAuthAction('bio');
                       setVerifyPwInput('');
@@ -505,7 +508,7 @@ export const SettingsPanel: React.FC<Props> = ({
                 try {
                   const res = await api.verifyPassword(verifyPwInput);
                   if (!res.valid) {
-                    onToast('密碼不正確，請再試一次');
+                    onToast(t('settings.verifyPwInvalid'));
                     return;
                   }
                   const wantAuto = pendingAuthAction === 'auto' || authCaps.autoLoginEnabled;
@@ -516,11 +519,11 @@ export const SettingsPanel: React.FC<Props> = ({
                   setVerifyPwInput('');
                   onToast(
                     pendingAuthAction === 'bio'
-                      ? '已驗證並開啟指紋／人臉快速登入！'
-                      : '已驗證並開啟記憶密碼自動登入！',
+                      ? t('settings.verifyBioSuccess')
+                      : t('settings.verifyAutoSuccess'),
                   );
                 } catch (err) {
-                  onToast(err instanceof Error ? err.message : '驗證失敗');
+                  onToast(err instanceof Error ? err.message : t('settings.verifyFailed'));
                 } finally {
                   setVerifyingAuth(false);
                 }
@@ -528,14 +531,16 @@ export const SettingsPanel: React.FC<Props> = ({
               className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--bg)] p-3.5 space-y-2.5"
             >
               <p className="text-xs font-medium text-[var(--accent)]">
-                請輸入一次目前登入密碼以安全啟用{pendingAuthAction === 'bio' ? '指紋／人臉辨識' : '記憶密碼'}：
+                {pendingAuthAction === 'bio'
+                  ? t('settings.verifyPwPromptBio')
+                  : t('settings.verifyPwPromptAuto')}
               </p>
               <div className="flex flex-wrap gap-2">
                 <input
                   type="password"
                   value={verifyPwInput}
                   onChange={(e) => setVerifyPwInput(e.target.value)}
-                  placeholder="輸入目前登入密碼"
+                  placeholder={t('settings.verifyPlaceholder')}
                   className="flex-1 min-w-[160px] rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
                   autoFocus
                 />
@@ -544,14 +549,14 @@ export const SettingsPanel: React.FC<Props> = ({
                   onClick={() => setPendingAuthAction(null)}
                   className="rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--text-muted)] cursor-pointer"
                 >
-                  取消
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={verifyingAuth || !verifyPwInput}
                   className="rounded-xl bg-[var(--accent)] text-white px-3.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {verifyingAuth ? '驗證中…' : '確認啟用'}
+                  {verifyingAuth ? t('settings.verifying') : t('settings.confirmEnable')}
                 </button>
               </div>
             </form>
@@ -564,12 +569,12 @@ export const SettingsPanel: React.FC<Props> = ({
                 onClick={() => {
                   clearLoginCredentials();
                   setAuthCaps(getAuthCapabilities());
-                  onToast('已清除此裝置記住的密碼與快速登入設定');
+                  onToast(t('settings.clearSavedToast'));
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-3.5 py-2 text-xs font-medium text-red-600 hover:bg-red-500/10 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                清除已記住的密碼
+                {t('settings.clearSavedBtn')}
               </button>
             </div>
           )}
@@ -578,13 +583,13 @@ export const SettingsPanel: React.FC<Props> = ({
 
       {/* 變更登入密碼 + 相片上傳最佳化 */}
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <h2 className="font-bold text-base">帳號密碼與媒體省流量設定</h2>
+        <h2 className="font-bold text-base">{t('settings.pwMediaTitle')}</h2>
 
         <label className="flex items-start justify-between gap-4 cursor-pointer">
           <div>
-            <p className="text-sm font-semibold">上傳相片前自動壓縮</p>
+            <p className="text-sm font-semibold">{t('settings.compressTitle')}</p>
             <p className="text-xs text-[var(--text-muted)]">
-              傳送貼文、留言、私訊相片前先自動縮小成高畫質省流量尺寸，手機傳圖更快且不吃爆空間。
+              {t('settings.compressDesc')}
             </p>
           </div>
           <input
@@ -593,7 +598,7 @@ export const SettingsPanel: React.FC<Props> = ({
             onChange={(e) => {
               setCompressImages(e.target.checked);
               setImageCompressionEnabled(e.target.checked);
-              onToast(e.target.checked ? '已開啟相片自動壓縮' : '已關閉自動壓縮，將傳送原始圖片');
+              onToast(e.target.checked ? t('settings.compressOn') : t('settings.compressOff'));
             }}
             className="mt-1 h-5 w-5 accent-[var(--accent)] cursor-pointer shrink-0"
           />
@@ -603,15 +608,15 @@ export const SettingsPanel: React.FC<Props> = ({
           onSubmit={async (e) => {
             e.preventDefault();
             if (!oldPassword) {
-              onToast('請輸入目前使用的舊密碼');
+              onToast(t('settings.changePwNeedOld'));
               return;
             }
             if (newPassword.length < 4) {
-              onToast('新密碼長度至少需 4 個字元');
+              onToast(t('unlock.errNewPwMin'));
               return;
             }
             if (newPassword !== confirmNewPassword) {
-              onToast('兩次輸入的新密碼不一致');
+              onToast(t('unlock.errNewPwMismatch'));
               return;
             }
             setChangingPw(true);
@@ -624,21 +629,21 @@ export const SettingsPanel: React.FC<Props> = ({
               setOldPassword('');
               setNewPassword('');
               setConfirmNewPassword('');
-              onToast('登入密碼已成功更新！');
+              onToast(t('settings.changePwSuccess'));
             } catch (err) {
-              onToast(err instanceof Error ? err.message : '變更密碼失敗');
+              onToast(err instanceof Error ? err.message : t('settings.changePwFailed'));
             } finally {
               setChangingPw(false);
             }
           }}
           className="pt-3 border-t border-[var(--border)] space-y-2.5"
         >
-          <p className="text-sm font-semibold">變更登入密碼</p>
+          <p className="text-sm font-semibold">{t('settings.changePwTitle')}</p>
           <input
             type="password"
             value={oldPassword}
             onChange={(e) => setOldPassword(e.target.value)}
-            placeholder="輸入目前舊密碼"
+            placeholder={t('settings.oldPwPlaceholder')}
             className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -646,14 +651,14 @@ export const SettingsPanel: React.FC<Props> = ({
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="設定新密碼（至少 4 字元）"
+              placeholder={t('unlock.newPwPlaceholder')}
               className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
             />
             <input
               type="password"
               value={confirmNewPassword}
               onChange={(e) => setConfirmNewPassword(e.target.value)}
-              placeholder="再次確認新密碼"
+              placeholder={t('unlock.confirmNewPwPlaceholder')}
               className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -663,7 +668,7 @@ export const SettingsPanel: React.FC<Props> = ({
               disabled={changingPw}
               className="rounded-xl bg-[var(--surface-muted)] hover:opacity-85 px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              {changingPw ? '更新密碼中…' : '確認變更登入密碼'}
+              {changingPw ? t('settings.changingPw') : t('settings.changePwBtn')}
             </button>
             {authCaps.isMobileApp && authCaps.biometricAvailable && authCaps.hasSavedPassword && (
               <button
@@ -671,18 +676,18 @@ export const SettingsPanel: React.FC<Props> = ({
                 disabled={changingPw}
                 onClick={async () => {
                   if (newPassword.length < 4) {
-                    onToast('請先於上方輸入至少 4 個字元的新密碼');
+                    onToast(t('settings.changePwBioNeedNew'));
                     return;
                   }
                   if (newPassword !== confirmNewPassword) {
-                    onToast('兩次輸入的新密碼不一致');
+                    onToast(t('unlock.errNewPwMismatch'));
                     return;
                   }
                   setChangingPw(true);
                   try {
                     const verifiedOldPw = await requestBiometricUnlock(
-                      '驗證指紋／人臉變更密碼',
-                      '驗證通過後將直接套用你設定的新密碼',
+                      t('settings.changePwBioTitle'),
+                      t('settings.changePwBioSub'),
                     );
                     await api.changePassword(verifiedOldPw, newPassword);
                     saveLoginCredentials(newPassword, authCaps.autoLoginEnabled, authCaps.biometricEnabled);
@@ -690,9 +695,9 @@ export const SettingsPanel: React.FC<Props> = ({
                     setOldPassword('');
                     setNewPassword('');
                     setConfirmNewPassword('');
-                    onToast('已透過指紋／人臉驗證並成功更新登入密碼！');
+                    onToast(t('settings.changePwBioSuccess'));
                   } catch (err) {
-                    onToast(err instanceof Error ? err.message : '變更密碼失敗');
+                    onToast(err instanceof Error ? err.message : t('settings.changePwFailed'));
                   } finally {
                     setChangingPw(false);
                   }
@@ -700,7 +705,7 @@ export const SettingsPanel: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent)]/10 text-[var(--accent)] px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 <Fingerprint className="w-3.5 h-3.5" />
-                忘記舊密碼？改用指紋／人臉驗證變更
+                {t('settings.changePwBioBtn')}
               </button>
             )}
           </div>
@@ -712,7 +717,7 @@ export const SettingsPanel: React.FC<Props> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-base flex items-center gap-2">
             <LifeBuoy className="w-5 h-5 text-[var(--accent)]" />
-            忘記密碼救援保護
+            {t('settings.recoveryTitle')}
           </h2>
           <div className="flex flex-wrap gap-1.5 text-[11px]">
             <span
@@ -722,7 +727,9 @@ export const SettingsPanel: React.FC<Props> = ({
                   : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
               }`}
             >
-              {recoveryStatus?.has_recovery_key ? '救援碼已建立' : '未建立救援碼'}
+              {recoveryStatus?.has_recovery_key
+                ? t('settings.recoveryKeyReady')
+                : t('settings.recoveryKeyMissing')}
             </span>
             <span
               className={`rounded-full px-2.5 py-0.5 font-medium ${
@@ -731,26 +738,28 @@ export const SettingsPanel: React.FC<Props> = ({
                   : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
               }`}
             >
-              {recoveryStatus?.has_security_question ? '安全問題已設定' : '未設定安全問題'}
+              {recoveryStatus?.has_security_question
+                ? t('settings.secQReady')
+                : t('settings.secQMissing')}
             </span>
           </div>
         </div>
 
         {recoveryStatus && !recoveryStatus.has_recovery_key && !recoveryStatus.has_security_question && (
           <div className="rounded-2xl border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
-            建議立即產生一組「緊急救援碼」或設定「安全問題」，避免日後忘記登入密碼時無法找回既有身分與貼文！
+            {t('settings.recoveryWarn')}
           </div>
         )}
 
         <div className="space-y-2.5">
           <label className="block text-xs font-medium text-[var(--text-muted)]">
-            輸入目前登入密碼以管理救援設定（若手機已啟用指紋亦可直接點選指紋驗證）：
+            {t('settings.recoveryManagePrompt')}
           </label>
           <input
             type="password"
             value={recoveryVerifyPw}
             onChange={(e) => setRecoveryVerifyPw(e.target.value)}
-            placeholder="輸入目前登入密碼"
+            placeholder={t('settings.verifyPlaceholder')}
             className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
           />
           <div className="flex flex-wrap gap-2">
@@ -761,14 +770,17 @@ export const SettingsPanel: React.FC<Props> = ({
                 let pw = recoveryVerifyPw;
                 if (!pw && authCaps.isMobileApp && authCaps.biometricAvailable && authCaps.hasSavedPassword) {
                   try {
-                    pw = await requestBiometricUnlock('驗證指紋以產生救援碼', '確認身分後將建立全新緊急救援碼');
+                    pw = await requestBiometricUnlock(
+                      t('settings.bioGenKeyTitle'),
+                      t('settings.bioGenKeySub'),
+                    );
                   } catch (err) {
-                    onToast(err instanceof Error ? err.message : '指紋驗證未完成');
+                    onToast(err instanceof Error ? err.message : t('settings.bioNotCompleted'));
                     return;
                   }
                 }
                 if (!pw) {
-                  onToast('請先輸入目前登入密碼');
+                  onToast(t('settings.needCurPw'));
                   return;
                 }
                 setSavingRecovery(true);
@@ -778,9 +790,9 @@ export const SettingsPanel: React.FC<Props> = ({
                   setRecoveryStatus(res.recovery);
                   onRecoveryUpdated?.(res.recovery);
                   setRecoveryVerifyPw('');
-                  onToast('已產生全新緊急救援碼，請立即複製或下載保存（舊救援碼已失效）');
+                  onToast(t('settings.newKeyGeneratedToast'));
                 } catch (err) {
-                  onToast(err instanceof Error ? err.message : '產生救援碼失敗');
+                  onToast(err instanceof Error ? err.message : t('settings.genKeyFailed'));
                 } finally {
                   setSavingRecovery(false);
                 }
@@ -788,7 +800,9 @@ export const SettingsPanel: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              {recoveryStatus?.has_recovery_key ? '重新產生緊急救援碼（舊碼將失效）' : '立即產生緊急救援碼'}
+              {recoveryStatus?.has_recovery_key
+                ? t('settings.regenKeyBtn')
+                : t('settings.genKeyBtn')}
             </button>
           </div>
         </div>
@@ -796,7 +810,7 @@ export const SettingsPanel: React.FC<Props> = ({
         {generatedRecoveryKey && (
           <div className="rounded-2xl border-2 border-amber-400/70 bg-amber-50/70 dark:bg-amber-950/25 p-3.5 space-y-2">
             <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
-              你的新緊急救援碼（僅此顯示一次，請立即妥善保管）：
+              {t('settings.newKeyBanner')}
             </p>
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-center font-mono text-xs sm:text-sm font-bold tracking-wider select-all break-all">
               {generatedRecoveryKey}
@@ -812,20 +826,22 @@ export const SettingsPanel: React.FC<Props> = ({
                 className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold cursor-pointer"
               >
                 {copiedKey ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedKey ? '已複製' : '複製救援碼'}
+                {copiedKey ? t('common.copied') : t('settings.copyKey')}
               </button>
               <button
                 type="button"
                 onClick={async () => {
                   const text = [
                     '========================================',
-                    'Hereon 緊急密碼救援卡（請妥善離線保管）',
+                    t('unlock.cardHeader'),
                     '========================================',
-                    `顯示名稱：${identity.display_name}`,
-                    `身分公鑰：${identity.pubkey}`,
-                    `產生時間：${new Date().toLocaleString('zh-TW')}`,
+                    t('unlock.cardName', { name: identity.display_name }),
+                    t('unlock.cardPubkey', { pubkey: identity.pubkey }),
+                    t('unlock.cardTime', {
+                      time: formatDateTime(Math.floor(Date.now() / 1000)),
+                    }),
                     '',
-                    `緊急救援碼：${generatedRecoveryKey}`,
+                    t('unlock.cardKey', { key: generatedRecoveryKey }),
                   ].join('\n');
                   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
                   await downloadBlobSafely(
@@ -836,7 +852,7 @@ export const SettingsPanel: React.FC<Props> = ({
                 className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                下載救援卡 (.txt)
+                {t('unlock.downloadCard')}
               </button>
             </div>
           </div>
@@ -848,14 +864,17 @@ export const SettingsPanel: React.FC<Props> = ({
             let pw = recoveryVerifyPw;
             if (!pw && authCaps.isMobileApp && authCaps.biometricAvailable && authCaps.hasSavedPassword) {
               try {
-                pw = await requestBiometricUnlock('驗證指紋以更新救援設定', '確認身分後將儲存密碼提示與安全問題');
+                pw = await requestBiometricUnlock(
+                  t('settings.bioUpdateRecoveryTitle'),
+                  t('settings.bioUpdateRecoverySub'),
+                );
               } catch (err) {
-                onToast(err instanceof Error ? err.message : '指紋驗證未完成');
+                onToast(err instanceof Error ? err.message : t('settings.bioNotCompleted'));
                 return;
               }
             }
             if (!pw) {
-              onToast('請先在上方輸入目前登入密碼');
+              onToast(t('settings.needCurPwAbove'));
               return;
             }
             setSavingRecovery(true);
@@ -870,21 +889,21 @@ export const SettingsPanel: React.FC<Props> = ({
               onRecoveryUpdated?.(updated);
               setSecAnswerInput('');
               setRecoveryVerifyPw('');
-              onToast('已更新密碼提示與安全問題設定！');
+              onToast(t('settings.recoveryOptsSavedToast'));
             } catch (err) {
-              onToast(err instanceof Error ? err.message : '儲存救援設定失敗');
+              onToast(err instanceof Error ? err.message : t('settings.recoveryOptsFailed'));
             } finally {
               setSavingRecovery(false);
             }
           }}
           className="pt-3 border-t border-[var(--border)] space-y-2.5"
         >
-          <p className="text-sm font-semibold">密碼提示與安全提示問題</p>
+          <p className="text-sm font-semibold">{t('settings.hintAndSecQTitle')}</p>
           <input
             type="text"
             value={hintInput}
             onChange={(e) => setHintInput(e.target.value)}
-            placeholder="密碼提示（選填，例如：常用英文名＋紀念年份）"
+            placeholder={t('settings.hintPlaceholder')}
             className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -892,14 +911,18 @@ export const SettingsPanel: React.FC<Props> = ({
               type="text"
               value={secQuestionInput}
               onChange={(e) => setSecQuestionInput(e.target.value)}
-              placeholder="安全問題（例如：第一隻寵物的名字？）"
+              placeholder={t('settings.secQPlaceholder')}
               className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
             />
             <input
               type="text"
               value={secAnswerInput}
               onChange={(e) => setSecAnswerInput(e.target.value)}
-              placeholder={recoveryStatus?.has_security_question ? '欲修改答案請輸入新答案' : '輸入問題答案'}
+              placeholder={
+                recoveryStatus?.has_security_question
+                  ? t('settings.secAEditPlaceholder')
+                  : t('settings.secANewPlaceholder')
+              }
               className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -909,7 +932,7 @@ export const SettingsPanel: React.FC<Props> = ({
               disabled={savingRecovery}
               className="rounded-xl bg-[var(--surface-muted)] hover:opacity-85 px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              {savingRecovery ? '儲存中…' : '儲存密碼提示／安全問題'}
+              {savingRecovery ? t('common.saving') : t('settings.saveRecoveryOptsBtn')}
             </button>
             {recoveryStatus?.has_security_question && (
               <button
@@ -917,7 +940,7 @@ export const SettingsPanel: React.FC<Props> = ({
                 disabled={savingRecovery}
                 onClick={async () => {
                   if (!recoveryVerifyPw) {
-                    onToast('請先在上方輸入目前登入密碼再移除安全問題');
+                    onToast(t('settings.needCurPwRemoveSecQ'));
                     return;
                   }
                   setSavingRecovery(true);
@@ -931,16 +954,16 @@ export const SettingsPanel: React.FC<Props> = ({
                     setSecQuestionInput('');
                     setSecAnswerInput('');
                     setRecoveryVerifyPw('');
-                    onToast('已移除安全提示問題');
+                    onToast(t('settings.secQRemovedToast'));
                   } catch (err) {
-                    onToast(err instanceof Error ? err.message : '移除失敗');
+                    onToast(err instanceof Error ? err.message : t('settings.removeFailed'));
                   } finally {
                     setSavingRecovery(false);
                   }
                 }}
                 className="rounded-xl border border-[var(--border)] px-3 py-2 text-xs text-red-600 hover:bg-red-500/10 cursor-pointer"
               >
-                移除安全問題
+                {t('settings.removeSecQBtn')}
               </button>
             )}
           </div>
@@ -953,10 +976,10 @@ export const SettingsPanel: React.FC<Props> = ({
           <div>
             <h2 className="font-bold text-base flex items-center gap-2">
               <User className="w-5 h-5 text-[var(--accent)]" />
-              關於我（個人基本資料與公開隱私）
+              {t('nav.aboutTitle')}
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              目前暱稱：{identity.display_name}。可自訂所在地、生日、專長、興趣等資料，並單獨設定每一項要公開給好友或隱藏。
+              {t('settings.aboutSummaryDesc', { name: identity.display_name })}
             </p>
           </div>
           {onOpenAboutMe && (
@@ -965,20 +988,20 @@ export const SettingsPanel: React.FC<Props> = ({
               onClick={onOpenAboutMe}
               className="shrink-0 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
             >
-              前往設定
+              {t('settings.goToSettings')}
             </button>
           )}
         </div>
       </section>
 
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
-        <h2 className="font-bold text-base">資料備份與換機搬家</h2>
+        <h2 className="font-bold text-base">{t('settings.backupTitle')}</h2>
         <form onSubmit={handleExportBackup} className="flex flex-col sm:flex-row gap-2">
           <input
             type="password"
             value={backupPw}
             onChange={(e) => setBackupPw(e.target.value)}
-            placeholder="設定備份檔案加密密碼"
+            placeholder={t('settings.backupPwPlaceholder')}
             className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
           />
           <button
@@ -987,7 +1010,7 @@ export const SettingsPanel: React.FC<Props> = ({
             className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            匯出加密備份
+            {t('settings.exportBackupBtn')}
           </button>
         </form>
 
@@ -995,19 +1018,27 @@ export const SettingsPanel: React.FC<Props> = ({
           onSubmit={handleRestoreBackup}
           className="pt-3 border-t border-[var(--border)] space-y-2"
         >
-          <p className="text-xs text-[var(--text-muted)]">從既有 `.hereon-backup` 檔案還原：</p>
+          <p className="text-xs text-[var(--text-muted)]">{t('settings.restoreDesc')}</p>
           <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="file"
-              accept=".hereon-backup"
-              onChange={(e) => setRestoreFile(e.target.files?.[0] || null)}
-              className="flex-1 text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-[var(--surface-muted)] file:px-3 file:py-1.5"
-            />
+            <label className="flex-1 flex items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs cursor-pointer min-w-0">
+              <span className="shrink-0 rounded-lg bg-[var(--surface-muted)] px-3 py-1 font-medium text-[var(--text)]">
+                {t('common.chooseFile')}
+              </span>
+              <span className="truncate text-[var(--text-muted)]">
+                {restoreFile ? restoreFile.name : t('common.noFileChosen')}
+              </span>
+              <input
+                type="file"
+                accept=".hereon-backup"
+                onChange={(e) => setRestoreFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+            </label>
             <input
               type="password"
               value={restorePw}
               onChange={(e) => setRestorePw(e.target.value)}
-              placeholder="備份解密密碼"
+              placeholder={t('settings.restorePwPlaceholder')}
               className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs outline-none"
             />
             <button
@@ -1016,13 +1047,13 @@ export const SettingsPanel: React.FC<Props> = ({
               className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border)] px-3.5 py-1.5 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              還原
+              {t('settings.restoreBtn')}
             </button>
           </div>
         </form>
       </section>
 
-      <div className="pt-2">
+      <div className="pt-2 space-y-2">
         <button
           type="button"
           onClick={async () => {
@@ -1033,8 +1064,11 @@ export const SettingsPanel: React.FC<Props> = ({
           className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-red-300 dark:border-red-900 py-3 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
-          登出帳號
+          {t('settings.logoutBtn')}
         </button>
+        <p className="text-center text-[11px] text-[var(--text-muted)]">
+          {t('settings.versionLabel', { version: appVersion || '0.1.0' })}
+        </p>
       </div>
     </div>
   );

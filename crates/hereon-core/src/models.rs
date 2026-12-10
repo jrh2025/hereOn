@@ -462,7 +462,7 @@ impl Default for AppSettings {
             strict_ephemeral_mode: true,
             cache_peer_posts: false,
             direct_only_p2p: false,
-            display_name: "Hereon 使用者".to_string(),
+            display_name: "HereOn 使用者".to_string(),
             learning_enabled: true,
             preferred_media: "balanced".to_string(),
             rec_freshness_weight: 1.0,
@@ -534,6 +534,16 @@ impl PeerTicket {
     }
 }
 
+/// 結構化白箱推薦理由（供多語系前端渲染，同時保留純文字欄位向下相容）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecommendationReasonItem {
+    /// 理由代碼（例如 `manual_interest`、`prefer_video`、`close_friend`）。
+    pub code: String,
+    /// 選填參數（例如命中之關鍵字）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+}
+
 /// 組合後送交前端呈現的完整時間軸項目。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FeedItem {
@@ -559,6 +569,9 @@ pub struct FeedItem {
     /// 透明白箱推薦理由（例如「符合興趣「攝影」」、「影音偏好推薦」）。
     #[serde(default)]
     pub recommendation_reasons: Vec<String>,
+    /// 結構化白箱推薦理由（供多國語言介面精確渲染）。
+    #[serde(default)]
+    pub recommendation_reason_items: Vec<RecommendationReasonItem>,
     /// 是否為好友圈二跳探索而來的公開貼文（非直接好友）。
     #[serde(default)]
     pub is_public_discovery: bool,
@@ -776,6 +789,16 @@ pub struct DirectMessage {
     pub created_at: i64,
     #[serde(default)]
     pub read_at: Option<i64>,
+    pub signature: String,
+}
+
+/// 刪除私訊墓碑（供發送方收回時通知接收端一併移除，並防止後續重連同步時復活）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DmTombstone {
+    pub msg_id: String,
+    pub sender_pubkey: String,
+    pub recipient_pubkey: String,
+    pub deleted_at: i64,
     pub signature: String,
 }
 

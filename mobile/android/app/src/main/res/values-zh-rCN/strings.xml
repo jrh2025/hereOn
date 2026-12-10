@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">HereOn</string>
+    <string name="notif_title">HereOn 私人社交</string>
+    <string name="notif_starting">正在打开私人社交空间…</string>
+    <string name="notif_connected">HereOn 连接保持中</string>
+    <string name="notif_start_failed">启动失败，请点击重试</string>
+    <string name="notif_new_activity_title">HereOn 新动态</string>
+    <string name="notif_channel_keepalive">HereOn 后台连接保护</string>
+    <string name="notif_channel_alerts">HereOn 互动与私信通知</string>
+    <string name="backup_saved_success">备份文件已安全保存至手机</string>
+    <string name="unknown_error">未知错误</string>
+    <string name="save_failed_fmt">保存文件失败：%1$s</string>
+    <string name="splash_subtitle">私人专属・自在分享</string>
+    <string name="splash_opening">正在打开你的专属空间…</string>
+    <string name="splash_reopen">重新打开</string>
+    <string name="splash_reopening">正在重新打开专属空间…</string>
+    <string name="no_browser_installed">手机未安装可打开此链接的浏览器</string>
+    <string name="choose_media_title">选择照片或视频</string>
+    <string name="biometric_not_configured_remember">尚未设置记住密码，请先输入一次密码登录并勾选启用</string>
+    <string name="biometric_hardware_unavailable">此手机尚未设置指纹或人脸识别功能</string>
+    <string name="biometric_read_failed_use_password">无法读取已保存的登录信息，请改用密码登录</string>
+    <string name="biometric_prompt_title">HereOn 快速登录</string>
+    <string name="biometric_prompt_subtitle">使用指纹或人脸识别解锁您的私人空间</string>
+    <string name="biometric_prompt_negative">改用密码登录</string>
+    <string name="system_not_supported">系统不支持</string>
+    <string name="biometric_start_failed_fmt">无法启动生物识别验证：%1$s</string>
+    <string name="share_card_chooser_title">分享 HereOn 名片</string>
+    <string name="invalid_file_encoding">文件编码格式无效</string>
+    <string name="splash_error_retry">暂时无法打开，请点击下方按钮重试。</string>
+</resources>

@@ -32,7 +32,7 @@
 * **為你推薦（本機白箱演算法）**：
   * **透明公式與理由揭露**：依時間新鮮度、關鍵字／話題標籤匹配、媒體類型偏好、好友互動親密度與明確「減少推薦」懲罰在本機即時算分，並在每則貼文公開列出推薦理由（例如「符合自訂興趣『攝影』」、「常互動好友」、「好友圈公開探索」）。
   * **推薦調音台**：使用者可直接增減自訂興趣關鍵字、選擇內容偏好（均衡／影音優先／相片優先／純文字）、拖曳調整四維權重拉桿，並隨時檢視或一鍵清空本機學習紀錄。
-  * **繁體中文 N-gram 與英文關鍵字萃取**：本機針對貼文內文、標籤與連結標題進行 2～3 字繁中滑動詞元切分與英文詞彙萃取，去除內建停用字後存入本機 `user_interests` 表。
+  * **繁體中文 N-gram、英文與日文片假名關鍵字萃取**：本機針對貼文內文、標籤與連結標題進行 2～3 字繁中滑動詞元切分、英文詞彙與日文片假名詞組萃取，去除內建停用字後存入本機 `user_interests` 表，並輸出結構化推薦理由（`RecommendationReasonItem`）以支援四國語言精確渲染。
 * **使用者自訂分圈（Custom Circles）與透明篩選規則**：支援一位好友歸屬多個分圈（例如「家人」、「摯友」、「同好」），並可建立本機過濾規則（關鍵字靜音、關鍵字置頂、只看含媒體貼文）。被規則隱藏的貼文數量會透過 `filtered_out_count` 誠實告知使用者，並支援一鍵暫時停用規則。
 * **無跨站追蹤**：系統不收集任何外部行為側寫，也不會將停留時間或點擊訊號傳送給任何好友或遠端節點。
 
@@ -93,28 +93,30 @@ flowchart TD
 ```text
 HereOn/
 ├── Cargo.toml                        # Workspace 設定（hereon-core, hereon-node, hereon-android）
-├── .github/workflows/release.yml     # 跨平台執行檔與 Android APK 自動建置與發佈
+├── .github/workflows/
+│   ├── ci.yml                        # PR 自動化品質檢查（tsc、i18n 檢查、Clippy -D warnings、測試）
+│   └── release.yml                   # 跨平台執行檔與 Android APK 自動建置與發佈
 ├── crates/
 │   ├── hereon-core/src/              # 純 Rust 核心引擎（零 UI 依賴）
 │   │   ├── models.rs                 # 資料模型、PeerTicket、關係狀態、ProfileDetails 遮罩
-│   │   ├── crypto.rs                 # Ed25519 簽章/驗簽、Argon2id + XChaCha20-Poly1305、救援碼與備份加解密
-│   │   ├── db.rs                     # LocalStore（20 張 SQLite 表、FTS5、媒體分離、.hereon-backup）
+│   │   ├── crypto.rs                 # Ed25519 簽章/驗簽、Argon2id + XChaCha20-Poly1305、常數時間比對與 zeroize 清零
+│   │   ├── db.rs                     # LocalStore（21 張 SQLite 表、FTS5、私訊墓碑、媒體分離、.hereon-backup）
 │   │   ├── feed.rs                   # EphemeralStore 記憶體生命週期、純時間軸與多條件搜尋
-│   │   ├── recommender.rs            # 本機白箱推薦引擎與繁中關鍵字萃取
-│   │   ├── p2p.rs                    # iroh 1.6.0 QUIC 節點、雙向邀請、二跳探索、私訊與墓碑同步
+│   │   ├── recommender.rs            # 本機白箱推薦引擎與繁中／英文／片假名關鍵字萃取
+│   │   ├── p2p.rs                    # iroh 1.6.0 QUIC 節點、雙向邀請、二跳探索、私訊與刪除墓碑同步
 │   │   ├── discovery.rs              # UDP 47790 Multicast/Broadcast 區網自動探索
 │   │   └── error.rs                  # 統一錯誤型別 HereonError
 │   ├── hereon-node/src/              # 本機節點伺服器與單檔執行檔
 │   │   ├── lib.rs                    # NodeConfig、RunningNodeHandle、start_embedded_node
-│   │   ├── api.rs                    # HTTP REST、Range 串流、SSE 事件、區網配對驗證中介層
+│   │   ├── api.rs                    # HTTP REST、防 DNS Rebinding / CSRF 護欄、SSE 與區網配對驗證
 │   │   ├── ai_mcp.rs                 # 本機 MCP JSON-RPC 2.0、REST Tool API 與透明日誌
 │   │   ├── assets.rs                 # rust-embed 內嵌 web/dist
 │   │   └── main.rs                   # 桌面端 CLI 入口
 │   └── hereon-android/src/lib.rs     # Android JNI 入口與預留 iOS 通用 C-ABI
-├── mobile/android/                   # Android Kotlin App（MainActivity + HereonNodeService + HereonNative）
-├── web/src/                          # React PWA 前端（含 aiBridge.ts、mobileBridge.ts 與各功能元件）
+├── mobile/android/                   # Android Kotlin App（四語 strings.xml、MainActivity + HereonNodeService）
+├── web/src/                          # React PWA 前端（含四語 i18n/、aiBridge.ts、mobileBridge.ts 與各元件）
 ├── docs/                             # 軟體規格書、使用手冊與推廣工具包
-└── scripts/                          # demo-two-nodes.ps1（雙節點實測）、build-android.ps1（APK 打包）
+└── scripts/                          # check-i18n.mjs、demo-two-nodes.ps1、build-android.ps1
 ```
 
 ---
@@ -123,19 +125,20 @@ HereOn/
 
 ### **5.1 單檔 SQLite 資料庫與分離式多媒體儲存**
 
-本機持久化資料統一存放於資料目錄（桌面端預設 `./data`，Android 為 `filesDir/hereon_data`），包含單檔資料庫 `hereon.db`（啟用 `WAL`、`foreign_keys = ON` 與 `busy_timeout = 5000`）以及分離存放大型二進位檔案的 `media/` 與 `peer_cache/` 目錄。資料庫內建 **20 張表**（含 FTS5 虛擬表），完整涵蓋以下領域（詳細欄位定義請見 [docs/SPECIFICATION.md](./docs/SPECIFICATION.md)）：
+本機持久化資料統一存放於資料目錄（桌面端預設 `./data`，Android 為 `filesDir/hereon_data`），包含單檔資料庫 `hereon.db`（啟用 `WAL`、`foreign_keys = ON` 與 `busy_timeout = 5000`）以及分離存放大型二進位檔案的 `media/` 與 `peer_cache/` 目錄。資料庫內建 **21 張表**（含 FTS5 虛擬表），完整涵蓋以下領域（詳細欄位定義請見 [docs/SPECIFICATION.md](./docs/SPECIFICATION.md)）：
 
 * **身分與設定**：`local_identity`（單列身分與多槽位密碼密文）、`app_settings`。
 * **社交關係與分圈**：`circles`、`peers`（支援 `accepted` / `outgoing_pending` / `incoming_pending` / `blocked` 四種狀態）、`peer_circles`。
 * **貼文、富媒體與墓碑**：`posts`、`media_assets`、`comments`、`comment_media_assets`、`reactions`、`tombstones`、`comment_tombstones`、`post_reach`（僅作者統計已驗簽之觸及回執）。
 * **檢索、篩選與推薦**：`posts_fts`（FTS5 `tokenize = 'trigram'` 搭配 AI/AD/AU 觸發器）、`filter_rules`、`user_interests`、`interaction_events`。
-* **端對端私訊與個人主頁圖**：`direct_messages`、`dm_media_assets`、`profile_media_assets`。
+* **端對端私訊與個人主頁圖**：`direct_messages`、`dm_media_assets`、`dm_tombstones`（防重連同步復活與支援發送方收回同步）、`profile_media_assets`。
 
 此外，單檔加密備份 `.hereon-backup` 採 `HEREONBK01`（10 bytes 標頭）+ `salt`（16 bytes）+ `nonce`（24 bytes）+ `XChaCha20-Poly1305` 加密之 ZIP 快照封裝，還原時進行 Zip Slip 路徑檢查。
 
 ### **5.2 密碼學防偽（Domain Separation）與無伺服器救援**
 
-* **Domain Separation 簽章**：所有跨節點交換資料皆採規範 JSON 序列化並附帶明確領域前綴進行 Ed25519 簽章／驗簽，包含 `hereon.post.v3`（含 `updated_at` 支援編輯防竄改與媒體 SHA-256 摘要，向下相容 `v2` / `v1`）、`hereon.tombstone.v1`、`hereon.comment.v2`、`hereon.comment_tombstone.v1`、`hereon.reaction.v1`、`hereon.view_receipt.v1`、`hereon.friend_request.v1`、`hereon.friend_accept.v1`、`hereon.lan_beacon.v1` 與 `hereon.dm.v1`。
+* **Domain Separation 簽章**：所有跨節點交換資料皆採規範 JSON 序列化並附帶明確領域前綴進行 Ed25519 簽章／驗簽，包含 `hereon.post.v3`（含 `updated_at` 支援編輯防竄改與媒體 SHA-256 摘要，向下相容 `v2` / `v1`）、`hereon.tombstone.v1`、`hereon.comment.v2`、`hereon.comment_tombstone.v1`、`hereon.reaction.v1`、`hereon.view_receipt.v1`、`hereon.friend_request.v1`、`hereon.friend_accept.v1`、`hereon.lan_beacon.v1`、`hereon.dm.v1` 與 `hereon.dm_tombstone.v1`。
+* **記憶體清零與常數時間驗證**：所有密碼衍生金鑰、解密後私鑰與執行期私鑰皆以 `zeroize::Zeroizing` 保護（離開作用域或鎖定後自動清零），所有配對金鑰與 AI Token 比對則採 `subtle::ConstantTimeEq` 消除計時側通道。
 * **「關於我」欄位遮罩**：`ProfileDetails::sanitized_for_friends()` 確保未勾選公開的個人欄位在離開本機前即被清空。
 * **無伺服器多槽位救援**：同一份 32-byte 私鑰種子除了以主密碼加密外，亦可同時透過 **24 碼緊急救援碼（`HRN1-...`）** 與 **安全提示問題答案** 各自經 Argon2id + XChaCha20-Poly1305 加密儲存；救援端點設有連續 5 次失敗冷卻 30 秒的 HTTP 429 防暴力節流機制，Android 另支援 Keystore + `BiometricPrompt` 生物辨識重設。
 
@@ -149,10 +152,10 @@ HereOn/
 
 ## **六、 跨平台交付與生態擴充介面**
 
-1. **桌面單檔與區網手機 PWA 配對**：`hereon-node` 預設監聽 `0.0.0.0:7700`（可透過 `--host 127.0.0.1` 限制僅本機），設定頁產出帶有時效性 `pair_token` 的區網配對 QR Code，同 Wi-Fi 手機掃碼後可透過 `HttpOnly` Cookie 授權連線並加入主畫面作為 PWA 操作，亦可隨時輪換金鑰。
-2. **Android 獨立 App**：透過 `HereonNodeService`（`FOREGROUND_SERVICE_TYPE_DATA_SYNC`）取得 `MulticastLock` 與 `WIFI_MODE_FULL_LOW_LATENCY` 低延遲鎖保活，監聽 `ConnectivityManager.NetworkCallback` 在網路切換時立即喚醒重連，並訂閱本機 `/api/events` SSE 事件轉為 Android 原生通知。
+1. **桌面單檔與區網手機 PWA 配對**：`hereon-node` 預設監聽 `0.0.0.0:7700`（可透過 `--host 127.0.0.1` 限制僅本機），外層由 `security_guard_middleware` 驗證合法 `Host`（防 DNS Rebinding）與同源／`X-HereOn-CSRF` 標頭（防 CSRF）並補上安全標頭；內層設定頁產出帶有時效性 `pair_token` 的區網配對 QR Code，同 Wi-Fi 手機掃碼後可透過 `HttpOnly` Cookie 授權連線並加入主畫面作為 PWA 操作，亦可隨時輪換金鑰。
+2. **Android 獨立 App 與全端四國語言**：透過 `HereonNodeService`（`FOREGROUND_SERVICE_TYPE_DATA_SYNC`）取得 `MulticastLock` 與 `WIFI_MODE_FULL_LOW_LATENCY` 低延遲鎖保活，監聽 `ConnectivityManager.NetworkCallback` 在網路切換時立即喚醒重連，並訂閱本機 `/api/events` SSE 事件轉為 Android 原生通知；全端與 Android 原生資源同步支援繁體中文、English、日本語與简体中文四語。
 3. **本機 AI 代理操作介面（選用且可稽核）**：提供標準 MCP JSON-RPC 2.0（`POST /api/ai/mcp`）、REST Tool API（`/api/ai/tools`、`/api/ai/call`）、前端 `window.HereonAI` / WebMCP 與 Android Deep Link（`hereon://add`、`hereon://open`），共開放 11 項操作工具，受使用者開關、獨立安全金鑰與最近 30 筆 `AiActionLog` 透明紀錄保護。
-4. **CI/CD 自動化發佈**：GitHub Actions（`.github/workflows/release.yml`）在推送與打上 `v*` Tag 時自動執行測試並產出 `Hereon-windows-x86_64.exe`、`Hereon-linux-x86_64.tar.gz`、`Hereon-macos-arm64.tar.gz`、`Hereon-android-arm64.apk` 與 `SHA256SUMS.txt`。
+4. **CI/CD 自動化品質把關與發佈**：`.github/workflows/ci.yml` 於每個 PR 自動執行前端型別與建置、`scripts/check-i18n.mjs` 四語字典驗證、`cargo clippy --workspace --all-targets -- -D warnings` 與 `cargo test --workspace`；`.github/workflows/release.yml` 則在推送與打上 `v*` Tag 時產出 `Hereon-windows-x86_64.exe`、`Hereon-linux-x86_64.tar.gz`、`Hereon-macos-arm64.tar.gz`、`Hereon-android-arm64.apk` 與 `SHA256SUMS.txt`。
 
 ---
 
@@ -164,6 +167,6 @@ HereOn/
 
 1. **Android 正式 Release 簽章與 F-Droid 上架準備**：將目前 CI 的 `assembleDebug` 簽章升級為正式簽章與可重現建置流程。
 2. **iOS 原生端支援**：基於 `crates/hereon-android` 已預留的通用 C-ABI（`hereon_mobile_start` / `stop` / `network_changed`），補齊 SwiftUI / WKWebView 殼層與 iOS 背景傳輸策略。
-3. **前端多語系（i18n）與無障礙優化**：補齊英文介面與國際化結構，降低跨語系使用者與開發者進場門檻。
-4. **安全與密碼學外部審閱**：針對 `crypto.rs`、`p2p.rs` 與區網配對驗證中介層進行更完整的滲透與模糊測試。
+3. **擴充更多語系與無障礙優化**：目前已完成繁體中文、English、日本語、简体中文四語全端支援與 `check-i18n.mjs` 自動校驗，後續歡迎社群協助擴充更多語言及無障礙體驗。
+4. **安全與密碼學外部審閱**：已導入本機防 DNS Rebinding / CSRF 護欄、常數時間比對與 `zeroize` 私鑰清零，後續仍歡迎針對 `crypto.rs`、`p2p.rs` 與配對中介層進行更完整的滲透與模糊測試。
 5. **進階社交體驗探索**：在維持純無伺服器哲學的前提下，評估去中心化群組對話與同身分多裝置狀態同步方案。

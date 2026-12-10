@@ -91,11 +91,10 @@ impl EphemeralStore {
         post.source = PostSource::Ephemeral;
         let entry = self.peers.entry(peer_pubkey.to_string()).or_default();
         entry.last_seen_at = Utc::now().timestamp();
-        if let Some(prev) = entry.posts.get(&post.post_id) {
-            if prev.updated_at > post.updated_at {
+        if let Some(prev) = entry.posts.get(&post.post_id)
+            && prev.updated_at > post.updated_at {
                 return;
             }
-        }
         entry.posts.insert(post.post_id.clone(), post);
     }
 
@@ -104,11 +103,10 @@ impl EphemeralStore {
         if !verify_comment(&comment) {
             return;
         }
-        if let Some(prev) = self.global_comments.get(&comment.comment_id) {
-            if prev.updated_at > comment.updated_at {
+        if let Some(prev) = self.global_comments.get(&comment.comment_id)
+            && prev.updated_at > comment.updated_at {
                 return;
             }
-        }
         self.global_comments
             .insert(comment.comment_id.clone(), comment);
     }
@@ -130,18 +128,16 @@ impl EphemeralStore {
             .map(|(k, _)| k.clone())
             .collect();
         for key in dup_keys {
-            if let Some(prev) = self.global_reactions.get(&key) {
-                if prev.updated_at > reaction.updated_at {
+            if let Some(prev) = self.global_reactions.get(&key)
+                && prev.updated_at > reaction.updated_at {
                     return;
                 }
-            }
             self.global_reactions.remove(&key);
         }
-        if let Some(prev) = self.global_reactions.get(&reaction.reaction_id) {
-            if prev.updated_at > reaction.updated_at {
+        if let Some(prev) = self.global_reactions.get(&reaction.reaction_id)
+            && prev.updated_at > reaction.updated_at {
                 return;
             }
-        }
         self.global_reactions
             .insert(reaction.reaction_id.clone(), reaction);
     }
@@ -184,7 +180,7 @@ impl EphemeralStore {
                 .iter()
                 .map(|(id, (_, p))| (id.clone(), p.created_at))
                 .collect();
-            items.sort_by(|a, b| b.1.cmp(&a.1));
+            items.sort_by_key(|a| std::cmp::Reverse(a.1));
             for (id, _) in items.into_iter().skip(100) {
                 self.public_discovery_posts.remove(&id);
             }
@@ -277,7 +273,7 @@ impl EphemeralStore {
             .values()
             .map(|(_, p)| p.clone())
             .collect();
-        posts.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        posts.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         posts.truncate(limit);
         posts
     }
@@ -296,7 +292,7 @@ impl EphemeralStore {
                 return Some(comment.author_pubkey.clone());
             }
         }
-        for (_, (via_pk, post)) in &self.public_discovery_posts {
+        for (via_pk, post) in self.public_discovery_posts.values() {
             if post.media.iter().any(|m| m.media_id == media_id) {
                 return Some(via_pk.clone());
             }
@@ -312,8 +308,8 @@ impl EphemeralStore {
         let mut removed = false;
         let mut removed_comment_targets: Vec<String> = Vec::new();
         for state in self.peers.values_mut() {
-            if let Some(post) = state.posts.get(&tombstone.post_id) {
-                if post.author_pubkey == tombstone.author_pubkey {
+            if let Some(post) = state.posts.get(&tombstone.post_id)
+                && post.author_pubkey == tombstone.author_pubkey {
                     let media_ids: Vec<String> =
                         post.media.iter().map(|m| m.media_id.clone()).collect();
                     for mid in media_ids {
@@ -322,7 +318,6 @@ impl EphemeralStore {
                     state.posts.remove(&tombstone.post_id);
                     removed = true;
                 }
-            }
         }
         for c in self.global_comments.values() {
             if c.post_id == tombstone.post_id {
@@ -356,13 +351,12 @@ impl EphemeralStore {
             return false;
         }
         let removed_comment = self.global_comments.remove(&tombstone.comment_id);
-        if let Some(c) = removed_comment {
-            if let Some(state) = self.peers.get_mut(&c.author_pubkey) {
+        if let Some(c) = removed_comment
+            && let Some(state) = self.peers.get_mut(&c.author_pubkey) {
                 for m in &c.media {
                     state.media_bytes.remove(&m.media_id);
                 }
             }
-        }
         let reaction_target = format!("comment:{}", tombstone.comment_id);
         self.global_reactions
             .retain(|_, r| r.post_id != reaction_target);
@@ -415,14 +409,13 @@ pub fn build_chronological_feed(
     for post in persisted {
         if post.author_pubkey == own_pubkey {
             merged.insert(post.post_id.clone(), post);
-        } else if let Some(peer) = peer_map.get(&post.author_pubkey) {
-            if peer.is_allowed
+        } else if let Some(peer) = peer_map.get(&post.author_pubkey)
+            && peer.is_allowed
                 && peer.relationship == RelationshipStatus::Accepted
                 && !store.is_post_tombstoned(&post.post_id)?
             {
                 merged.insert(post.post_id.clone(), post);
             }
-        }
     }
 
     // 2. 合併記憶體在線好友貼文（若對方已互加好友且允許中；已存在則以即時記憶體為補充或去重）
@@ -530,14 +523,13 @@ pub fn search_filtered_feed(
     for post in persisted_candidates {
         if post.author_pubkey == own_pubkey {
             merged.insert(post.post_id.clone(), post);
-        } else if let Some(peer) = peer_map.get(&post.author_pubkey) {
-            if peer.is_allowed
+        } else if let Some(peer) = peer_map.get(&post.author_pubkey)
+            && peer.is_allowed
                 && peer.relationship == RelationshipStatus::Accepted
                 && !store.is_post_tombstoned(&post.post_id)?
             {
                 merged.insert(post.post_id.clone(), post);
             }
-        }
     }
 
     let q_lower = q.to_lowercase();
@@ -589,16 +581,14 @@ pub fn search_filtered_feed(
     let filtered_posts: Vec<Post> = merged
         .into_values()
         .filter(|post| {
-            if let Some(ref target_author) = author_filter {
-                if post.author_pubkey != *target_author {
+            if let Some(ref target_author) = author_filter
+                && post.author_pubkey != *target_author {
                     return false;
                 }
-            }
-            if let Some(min_ts) = min_created_at {
-                if post.created_at < min_ts {
+            if let Some(min_ts) = min_created_at
+                && post.created_at < min_ts {
                     return false;
                 }
-            }
             if let Some(ref mf) = media_filter {
                 let match_media = match mf.as_str() {
                     "image" => post.media.iter().any(|m| m.media_type == "image"),
@@ -714,11 +704,10 @@ pub(crate) fn assemble_feed_result(
         .filter(|s| !s.is_empty());
 
     for post in candidates {
-        if let Some(ref target_pk) = target_author {
-            if post.author_pubkey != *target_pk {
+        if let Some(ref target_pk) = target_author
+            && post.author_pubkey != *target_pk {
                 continue;
             }
-        }
         let is_self = post.author_pubkey == own_pubkey;
         let peer_opt = peer_map.get(&post.author_pubkey);
         if !is_self {
@@ -743,11 +732,10 @@ pub(crate) fn assemble_feed_result(
                         if !opts.include_self {
                             continue;
                         }
-                    } else if let Some(peer) = peer_opt {
-                        if !peer.circles.iter().any(|c| c == circle) {
+                    } else if let Some(peer) = peer_opt
+                        && !peer.circles.iter().any(|c| c == circle) {
                             continue;
                         }
-                    }
                 }
                 _ => {}
             }
@@ -852,6 +840,7 @@ pub(crate) fn assemble_feed_result(
             display_author_name,
             recommendation_score: None,
             recommendation_reasons: Vec::new(),
+            recommendation_reason_items: Vec::new(),
             is_public_discovery: false,
             reach_count,
             comment_reactions,

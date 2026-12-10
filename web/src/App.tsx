@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { initAiBridge } from './aiBridge';
+import { useI18n } from './i18n';
 import { AboutMePanel } from './components/AboutMePanel';
 import { Avatar } from './components/Avatar';
 import { Composer } from './components/Composer';
@@ -43,6 +44,7 @@ import type {
 type Tab = 'feed' | 'messages' | 'search' | 'peers' | 'about' | 'settings';
 
 export function App() {
+  const { t, translateCircle } = useI18n();
   const [status, setStatus] = useState<NodeStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [tab, setTab] = useState<Tab>('feed');
@@ -186,18 +188,36 @@ export function App() {
       try {
         const data = JSON.parse(ev.data);
         if (data.event === 'peer_offline' && data.cleared_ephemeral) {
-          showToast('有好友已離線，暫存動態已自動清除');
+          showToast(t('toast.peerOfflineCleared'));
         } else if (data.event === 'peer_online') {
-          showToast('有好友上線了，正在為你更新動態');
+          showToast(t('toast.peerOnline'));
         } else if (data.event === 'friend_request_received') {
-          showToast(`「${data.from_name || '新朋友'}」想加你為好友，去「好友」頁面看看吧！`);
+          showToast(
+            t('toast.friendRequestReceived', {
+              name: data.from_name || t('common.newFriendFallback'),
+            }),
+          );
         } else if (data.event === 'friend_request_accepted') {
-          showToast(`你和「${data.display_name || '好友'}」已成為好友！`);
+          showToast(
+            t('toast.friendRequestAccepted', {
+              name: data.display_name || t('common.friendFallback'),
+            }),
+          );
         } else if (data.event === 'direct_message_received') {
-          showToast(`「${data.from_name || '好友'}」傳來私訊：${data.preview || '新訊息'}`);
+          const rawPreview = typeof data.preview === 'string' ? data.preview : '';
+          const displayPreview =
+            !rawPreview || rawPreview === '[相片／影片訊息]'
+              ? t('messages.mediaPreview')
+              : rawPreview;
+          showToast(
+            t('toast.dmReceived', {
+              name: data.from_name || t('common.friendFallback'),
+              preview: displayPreview,
+            }),
+          );
           setRefreshNonce((n) => n + 1);
           refreshUnreadDm().catch(() => {});
-        } else if (data.event === 'direct_message_read') {
+        } else if (data.event === 'direct_message_read' || data.event === 'direct_message_deleted') {
           setRefreshNonce((n) => n + 1);
           refreshUnreadDm().catch(() => {});
         }
@@ -209,7 +229,7 @@ export function App() {
     return () => {
       es.close();
     };
-  }, [status?.unlocked, refreshData, refreshUnreadDm, showToast]);
+  }, [status?.unlocked, refreshData, refreshUnreadDm, showToast, t]);
 
   // 手機切換回 App 或視窗恢復前景時，自動喚醒 P2P 重連並刷新最新動態
   useEffect(() => {
@@ -233,15 +253,15 @@ export function App() {
       setRefreshNonce((n) => n + 1);
       showToast(
         res.synced_peers > 0
-          ? `已重新整理（同步 ${res.synced_peers} 位在線好友最新動態）`
-          : '已重新整理最新動態',
+          ? t('toast.refreshedSynced', { count: res.synced_peers })
+          : t('toast.refreshed'),
       );
     } catch {
-      showToast('重新整理時暫時無法連線，請稍後再試');
+      showToast(t('toast.refreshFailed'));
     } finally {
       setRefreshing(false);
     }
-  }, [refreshing, refreshStatus, refreshData, showToast]);
+  }, [refreshing, refreshStatus, refreshData, showToast, t]);
 
   const handleLogout = useCallback(async () => {
     markManualLogout(true);
@@ -270,7 +290,7 @@ export function App() {
       setNewCircleName('');
       refreshData();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '建立分圈失敗');
+      showToast(err instanceof Error ? err.message : t('circle.createFailed'));
     }
   };
 
@@ -294,7 +314,7 @@ export function App() {
   if (loadingStatus) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">
-        正在連線至本機 Hereon 節點…
+        {t('app.connecting')}
       </div>
     );
   }
@@ -315,7 +335,7 @@ export function App() {
   const onlinePeers = acceptedPeers.filter((p) => p.status.online);
   const circleTabs = ['全部', '__self__', ...circles.map((c) => c.name)];
 
-  const circleLabel = (name: string) => (name === '__self__' ? '我的貼文' : name);
+  const circleLabel = (name: string) => translateCircle(name);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (window.scrollY <= 0 && !mobileComposeOpen && !refreshing && e.touches.length === 1) {
@@ -364,10 +384,10 @@ export function App() {
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-base tracking-tight">Hereon</span>
+                <span className="font-bold text-base tracking-tight">{t('app.name')}</span>
                 <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                   <Clock className="w-3 h-3 text-[var(--accent)]" />
-                  私人社群・只屬於你
+                  {t('app.tagline')}
                 </span>
               </div>
             </div>
@@ -381,7 +401,9 @@ export function App() {
                   : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
               }`}
             >
-              {status.settings.cache_peer_posts ? '可離線閱讀' : '即時限時'}
+              {status.settings.cache_peer_posts
+                ? t('app.modeOfflineReadable')
+                : t('app.modeEphemeral')}
             </span>
             <button
               type="button"
@@ -389,7 +411,7 @@ export function App() {
                 setViewingFriendPubkey(null);
                 setTab('search');
               }}
-              title="搜尋貼文與影音"
+              title={t('nav.searchTitle')}
               className={`lg:hidden inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition ${
                 tab === 'search' && !viewingFriendPubkey
                   ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
@@ -404,7 +426,7 @@ export function App() {
                 setViewingFriendPubkey(null);
                 setTab('about');
               }}
-              title="關於我（個人資料與公開隱私）"
+              title={t('nav.aboutTitle')}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium cursor-pointer transition ${
                 tab === 'about' && !viewingFriendPubkey
                   ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
@@ -418,26 +440,26 @@ export function App() {
                 textClass="text-[10px]"
                 className="rounded-lg"
               />
-              <span className="hidden sm:inline">關於我</span>
+              <span className="hidden sm:inline">{t('nav.about')}</span>
             </button>
             <button
               type="button"
               disabled={refreshing}
               onClick={handleManualRefresh}
-              title="重新整理動態與同步好友"
+              title={t('nav.refreshTitle')}
               className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer disabled:opacity-60 transition"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-[var(--accent)]' : ''}`} />
-              <span className="hidden md:inline">{refreshing ? '更新中' : '重新整理'}</span>
+              <span className="hidden md:inline">{refreshing ? t('nav.refreshing') : t('nav.refresh')}</span>
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              title="登出帳號"
+              title={t('nav.logoutTitle')}
               className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer transition"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">登出</span>
+              <span className="hidden sm:inline">{t('nav.logout')}</span>
             </button>
           </div>
         </div>
@@ -455,7 +477,7 @@ export function App() {
                 pullDistance >= 68 ? 'text-[var(--accent)] animate-spin' : ''
               }`}
             />
-            {pullDistance >= 68 ? '放開立即重新整理' : '繼續下拉重新整理'}
+            {pullDistance >= 68 ? t('feed.pullRelease') : t('feed.pullMore')}
           </span>
         </div>
       )}
@@ -481,23 +503,23 @@ export function App() {
               />
               <div className="min-w-0 flex-1">
                 <p className="font-bold text-sm truncate">{status.identity.display_name}</p>
-                <p className="text-[11px] text-[var(--accent)] mt-0.5 truncate">點擊編輯「關於我」與公開設定 →</p>
+                <p className="text-[11px] text-[var(--accent)] mt-0.5 truncate">{t('nav.editAboutHint')}</p>
               </div>
             </button>
 
             {(
               [
-                { id: 'feed', label: '動態牆', icon: Home, badge: 0 },
-                { id: 'messages', label: '私訊', icon: MessageSquare, badge: unreadDmCount },
-                { id: 'search', label: '搜尋貼文', icon: Search, badge: 0 },
+                { id: 'feed', label: t('nav.feed'), icon: Home, badge: 0 },
+                { id: 'messages', label: t('nav.messages'), icon: MessageSquare, badge: unreadDmCount },
+                { id: 'search', label: t('nav.search'), icon: Search, badge: 0 },
                 {
                   id: 'peers',
-                  label: `好友 (${acceptedPeers.length})`,
+                  label: t('nav.peers', { count: acceptedPeers.length }),
                   icon: Users,
                   badge: incomingCount,
                 },
-                { id: 'about', label: '關於我', icon: User, badge: 0 },
-                { id: 'settings', label: '設定、AI 助手與備份', icon: Settings, badge: 0 },
+                { id: 'about', label: t('nav.about'), icon: User, badge: 0 },
+                { id: 'settings', label: t('nav.settings'), icon: Settings, badge: 0 },
               ] as const
             ).map((nav) => {
               const Icon = nav.icon;
@@ -533,7 +555,7 @@ export function App() {
 
           {/* 好友分類管理 */}
           <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2.5">
-            <h3 className="font-bold text-sm px-1">好友分類</h3>
+            <h3 className="font-bold text-sm px-1">{t('circle.sectionTitle')}</h3>
             <div className="space-y-1">
               {circleTabs.map((c) => (
                 <button
@@ -559,7 +581,7 @@ export function App() {
                 type="text"
                 value={newCircleName}
                 onChange={(e) => setNewCircleName(e.target.value)}
-                placeholder="新增分圈名稱…"
+                placeholder={t('circle.newPlaceholder')}
                 className="flex-1 min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs outline-none"
               />
               <button
@@ -580,13 +602,13 @@ export function App() {
               if (!targetPeer) {
                 return (
                   <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center space-y-3">
-                    <p className="text-sm font-semibold">找不到這位好友的資料</p>
+                    <p className="text-sm font-semibold">{t('feed.friendNotFound')}</p>
                     <button
                       type="button"
                       onClick={() => setViewingFriendPubkey(null)}
                       className="rounded-xl bg-[var(--accent)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
                     >
-                      返回
+                      {t('common.back')}
                     </button>
                   </div>
                 );
@@ -634,7 +656,7 @@ export function App() {
                   className="shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium border border-[var(--border)] bg-[var(--surface)] cursor-pointer"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  規則
+                  {t('feed.rulesBtn')}
                 </button>
               </div>
 
@@ -656,7 +678,10 @@ export function App() {
                   <div className="flex items-center gap-2 text-xs shrink-0">
                     <Wifi className="w-3.5 h-3.5 text-emerald-600" />
                     <span className="font-medium">
-                      在線好友：{onlinePeers.length} / {acceptedPeers.length}
+                      {t('feed.onlineFriends', {
+                        online: onlinePeers.length,
+                        total: acceptedPeers.length,
+                      })}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -665,7 +690,7 @@ export function App() {
                         key={item.peer.peer_pubkey}
                         type="button"
                         onClick={() => setViewingFriendPubkey(item.peer.peer_pubkey)}
-                        title={`點擊查看「${item.peer.alias}」的所有貼文`}
+                        title={t('feed.viewFriendTitle', { name: item.peer.alias })}
                         className={`shrink-0 inline-flex items-center gap-1.5 rounded-full pl-1.5 pr-2.5 py-0.5 text-[11px] border cursor-pointer hover:border-[var(--accent)] transition ${
                           item.status.online
                             ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
@@ -705,7 +730,7 @@ export function App() {
                     }`}
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>為你推薦</span>
+                    <span>{t('feed.modeRecommended')}</span>
                   </button>
                   <button
                     type="button"
@@ -718,7 +743,7 @@ export function App() {
                     }`}
                   >
                     <Clock className="w-3.5 h-3.5" />
-                    <span>最新動態</span>
+                    <span>{t('feed.modeChronological')}</span>
                   </button>
                 </div>
                 <button
@@ -731,7 +756,7 @@ export function App() {
                   }`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{showTuner ? '收起喜好設定' : '調整喜好'}</span>
+                  <span>{showTuner ? t('feed.tunerClose') : t('feed.tunerOpen')}</span>
                 </button>
               </div>
 
@@ -755,15 +780,13 @@ export function App() {
               {/* 過濾提示 */}
               {feed.filtered_out_count > 0 && !bypassRules && (
                 <div className="rounded-2xl border border-amber-300/60 bg-amber-500/10 px-4 py-2.5 text-xs flex items-center justify-between gap-2">
-                  <span>
-                    依你的顯示偏好，已幫你隱藏 {feed.filtered_out_count} 則貼文。
-                  </span>
+                  <span>{t('feed.filteredNotice', { count: feed.filtered_out_count })}</span>
                   <button
                     type="button"
                     onClick={() => setBypassRules(true)}
                     className="font-semibold text-[var(--accent)] underline cursor-pointer shrink-0"
                   >
-                    顯示全部
+                    {t('feed.showAll')}
                   </button>
                 </div>
               )}
@@ -771,9 +794,9 @@ export function App() {
               {/* 貼文動態 */}
               {feed.items.length === 0 ? (
                 <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center space-y-3">
-                  <p className="font-semibold text-sm">這裡還沒有動態</p>
+                  <p className="font-semibold text-sm">{t('feed.emptyTitle')}</p>
                   <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                    發佈你的第一篇生活紀錄，或是透過 LINE 分享邀請連結，讓朋友與朋友的朋友一起出現在動態牆！
+                    {t('feed.emptyDesc')}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button
@@ -782,7 +805,7 @@ export function App() {
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
                     >
                       <PenSquare className="w-3.5 h-3.5" />
-                      寫下第一篇貼文
+                      {t('feed.writeFirst')}
                     </button>
                     <button
                       type="button"
@@ -790,7 +813,7 @@ export function App() {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer"
                     >
                       <Users className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      去找朋友
+                      {t('feed.findFriends')}
                     </button>
                   </div>
                 </div>
@@ -865,6 +888,7 @@ export function App() {
               identity={status.identity}
               settings={status.settings}
               recovery={status.recovery}
+              appVersion={status.app_version}
               darkMode={darkMode}
               fontScale={fontScale}
               onToggleDark={() => setDarkMode((d) => !d)}
@@ -905,10 +929,8 @@ export function App() {
           />
 
           <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2 text-xs text-[var(--text-muted)] leading-relaxed">
-            <h3 className="font-bold text-sm text-[var(--text)]">隱私小提醒</h3>
-            <p>
-              你的貼文與相片都安全保存在這台裝置上，只有你與互相確認的好友能看見彼此，沒有任何雲端追蹤或廣告推薦。
-            </p>
+            <h3 className="font-bold text-sm text-[var(--text)]">{t('feed.privacyTitle')}</h3>
+            <p>{t('feed.privacyBody')}</p>
           </div>
         </aside>
       </div>
@@ -929,7 +951,7 @@ export function App() {
             }`}
           >
             <Home className="w-5 h-5" />
-            <span>動態</span>
+            <span>{t('nav.feedShort')}</span>
           </button>
 
           <button
@@ -952,7 +974,7 @@ export function App() {
                 </span>
               )}
             </div>
-            <span>私訊</span>
+            <span>{t('nav.messages')}</span>
           </button>
 
           <div className="flex justify-center">
@@ -960,7 +982,7 @@ export function App() {
               type="button"
               onClick={() => setMobileComposeOpen(true)}
               className="w-12 h-12 -mt-4 rounded-2xl bg-[var(--accent)] text-white shadow-lg flex items-center justify-center cursor-pointer active:scale-95 transition"
-              aria-label="發佈貼文"
+              aria-label={t('nav.composeAria')}
             >
               <PenSquare className="w-5 h-5" />
             </button>
@@ -986,7 +1008,7 @@ export function App() {
                 </span>
               )}
             </div>
-            <span>好友</span>
+            <span>{t('nav.peersShort')}</span>
           </button>
 
           <button
@@ -1002,7 +1024,7 @@ export function App() {
             }`}
           >
             <Settings className="w-5 h-5" />
-            <span>設定</span>
+            <span>{t('nav.settingsShort')}</span>
           </button>
         </div>
       </nav>
@@ -1012,7 +1034,7 @@ export function App() {
         <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[var(--bg)] p-4 pb-6 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base">發佈本機簽章貼文</h3>
+              <h3 className="font-bold text-base">{t('nav.composeModalTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setMobileComposeOpen(false)}

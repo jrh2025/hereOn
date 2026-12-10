@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { Camera, ImagePlus, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface Props {
   open: boolean;
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export const QrScannerModal: React.FC<Props> = ({ open, onClose, onDecoded }) => {
+  const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [camError, setCamError] = useState<string | null>(null);
@@ -22,9 +24,7 @@ export const QrScannerModal: React.FC<Props> = ({ open, onClose, onDecoded }) =>
     const startCamera = async () => {
       setCamError(null);
       if (!navigator.mediaDevices?.getUserMedia) {
-        setCamError(
-          '瀏覽器在非 HTTPS 區網環境可能會限制直接開啟相機，您可改用下方「選取 QR Code 圖片」或直接貼上連線票券。'
-        );
+        setCamError(t('qr.noCameraApi'));
         return;
       }
       try {
@@ -62,9 +62,7 @@ export const QrScannerModal: React.FC<Props> = ({ open, onClose, onDecoded }) =>
         };
         rafId = requestAnimationFrame(scanFrame);
       } catch {
-        setCamError(
-          '無法取得相機權限（手機瀏覽器若透過 HTTP 區網連線可能封鎖相機，請改上傳 QR 截圖或貼上票券文字）。'
-        );
+        setCamError(t('qr.cameraDenied'));
       }
     };
 
@@ -75,7 +73,7 @@ export const QrScannerModal: React.FC<Props> = ({ open, onClose, onDecoded }) =>
       if (rafId) cancelAnimationFrame(rafId);
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
-  }, [open, onClose, onDecoded]);
+  }, [open, onClose, onDecoded, t]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -94,7 +92,7 @@ export const QrScannerModal: React.FC<Props> = ({ open, onClose, onDecoded }) =>
         onDecoded(code.data.trim());
         onClose();
       } else {
-        setCamError('圖片中未偵測到清晰的 QR Code，請再試一次或貼上票券文字');
+        setCamError(t('qr.imageNotFound'));
       }
     };
     img.src = URL.createObjectURL(file);
@@ -108,7 +106,7 @@ export const QrScannerModal: React.FC<Props> = ({ open, onClose, onDecoded }) =>
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-bold flex items-center gap-2 text-base">
             <Camera className="w-4 h-4 text-[var(--accent)]" />
-            掃描好友連線票券 QR Code
+            {t('qr.title')}
           </h3>
           <button
             onClick={onClose}
@@ -137,7 +135,7 @@ export const QrScannerModal: React.FC<Props> = ({ open, onClose, onDecoded }) =>
 
         <label className="w-full flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] py-2.5 text-sm font-medium hover:bg-[var(--surface-muted)] cursor-pointer transition">
           <ImagePlus className="w-4 h-4 text-[var(--accent)]" />
-          從相簿選取或拍攝 QR Code 圖片
+          {t('qr.pickImage')}
           <input
             type="file"
             accept="image/*"
