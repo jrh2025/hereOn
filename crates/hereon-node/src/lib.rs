@@ -66,9 +66,8 @@ pub async fn start_embedded_node(config: NodeConfig) -> Result<RunningNodeHandle
     if config.mobile_defaults {
         let _ = store.ensure_mobile_defaults();
     }
-    let lan_enabled = config.host != "127.0.0.1"
-        && config.host != "::1"
-        && config.host != "localhost";
+    let lan_enabled =
+        config.host != "127.0.0.1" && config.host != "::1" && config.host != "localhost";
     let pair_token = generate_pair_token();
     let (event_tx, _) = broadcast::channel(128);
 

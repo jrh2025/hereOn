@@ -25,6 +25,7 @@ import { useI18n } from '../i18n';
 import { isImageCompressionEnabled, prepareFilesForUpload } from '../mediaUtils';
 import type { FeedItem, InteractionSignal } from '../types';
 import { Avatar } from './Avatar';
+import { useConfirm } from './ConfirmDialog';
 import { RichText } from './RichText';
 
 interface Props {
@@ -65,6 +66,7 @@ export const PostCard: React.FC<Props> = ({
   onOpenAuthor,
 }) => {
   const { t, formatRelativeTime, translateCircle, translateReason } = useI18n();
+  const confirmDialog = useConfirm();
   const {
     post,
     comments,
@@ -281,7 +283,13 @@ export const PostCard: React.FC<Props> = ({
   };
 
   const handleDeleteComment = async (commentId: string) => {
-    if (!confirm(t('post.deleteCommentConfirm'))) {
+    const ok = await confirmDialog({
+      title: t('post.deleteCommentModalTitle'),
+      message: t('post.deleteCommentConfirm'),
+      confirmLabel: t('common.delete'),
+      tone: 'danger',
+    });
+    if (!ok) {
       return;
     }
     setDeletingCommentId(commentId);
@@ -308,7 +316,13 @@ export const PostCard: React.FC<Props> = ({
   };
 
   const handleDelete = async () => {
-    if (!confirm(t('post.deletePostConfirm'))) {
+    const ok = await confirmDialog({
+      title: t('post.deletePostModalTitle'),
+      message: t('post.deletePostConfirm'),
+      confirmLabel: t('common.delete'),
+      tone: 'danger',
+    });
+    if (!ok) {
       return;
     }
     setDeleting(true);

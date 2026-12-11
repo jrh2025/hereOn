@@ -15,6 +15,9 @@
 * **軟體規格書（開發者／共同維護者）**：[docs/SPECIFICATION.md](docs/SPECIFICATION.md)
 * **架構規劃報告（演進決策總覽）**：[《Hereon》 完全無伺服器去中心化社群平台：架構規劃報告.md](%E3%80%8AHereon%E3%80%8B%20%E5%AE%8C%E5%85%A8%E7%84%A1%E4%BC%BA%E6%9C%8D%E5%99%A8%E5%8E%BB%E4%B8%AD%E5%BF%83%E5%8C%96%E7%A4%BE%E7%BE%A4%E5%B9%B3%E5%8F%B0%EF%BC%9A%E6%9E%B6%E6%A7%8B%E8%A6%8F%E5%8A%83%E5%A0%B1%E5%91%8A.md)
 * **推廣文案工具包與社群預判 QA**：[docs/PROMOTION_KIT.md](docs/PROMOTION_KIT.md)
+* **參與貢獻指南（共同維護者必讀）**：[CONTRIBUTING.md](CONTRIBUTING.md)
+* **安全性政策與漏洞通報**：[SECURITY.md](SECURITY.md)
+* **版本更新日誌**：[CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -48,31 +51,37 @@
 ```text
 HereOn/
 ├── Cargo.toml                        # Rust Workspace 設定
-├── .github/workflows/
-│   ├── ci.yml                        # PR 自動化品質檢查（tsc/build、i18n 檢查、Clippy -D warnings、測試）
-│   └── release.yml                   # 跨平台執行檔與 Android APK 自動建置與發佈
+├── CONTRIBUTING.md                   # 參與貢獻與 PR 品質檢查指南
+├── SECURITY.md                       # 安全性政策與漏洞私密通報說明
+├── CHANGELOG.md                      # Keep a Changelog 版本異動紀錄
+├── .github/
+│   ├── ISSUE_TEMPLATE/               # Bug 回報與功能建議範本
+│   ├── PULL_REQUEST_TEMPLATE.md      # PR 自檢範本
+│   └── workflows/
+│       ├── ci.yml                    # PR/週期品質檢查（fmt、Clippy、測試、Vitest、i18n、Android、稽核）
+│       └── release.yml               # 跨平台執行檔與 Android APK 自動建置與發佈
 ├── crates/
 │   ├── hereon-core/                  # 純 Rust 核心引擎（零 UI 依賴，可複用於原生 FFI）
 │   │   └── src/
 │   │       ├── crypto.rs             # Ed25519 簽章/驗簽、Argon2id + XChaCha20-Poly1305、常數時間比對與 zeroize 清零
-│   │       ├── db.rs                 # SQLite WAL、FTS5 中文 trigram、私訊墓碑與 .hereon-backup 備份
+│   │       ├── db/                   # 模組化 SQLite 儲存層（schema, identity, peers, posts, messages, recommender, backup）
 │   │       ├── discovery.rs          # 零伺服器 UDP Multicast/Broadcast 區網自動探索（「附近在線的人」）
 │   │       ├── feed.rs               # EphemeralStore 記憶體生命週期與純時間軸組合引擎
 │   │       ├── models.rs             # 資料結構、好友邀請狀態、推薦興趣模型與 PeerTicket
-│   │       ├── p2p.rs                # iroh 1.6.0 QUIC P2P 握手、二跳公開探索、私訊與刪除墓碑廣播
+│   │       ├── p2p/                  # 模組化 iroh 1.6.0 QUIC P2P 層（wire, sync, connection 與節點服務）
 │   │       └── recommender.rs        # 本機白箱推薦引擎（繁中 N-gram／日文片假名與結構化理由計算）
 │   ├── hereon-android/               # Rust JNI & C-ABI 橋接庫（供手機獨立內嵌運行）
 │   └── hereon-node/                  # 單檔節點伺服器與嵌入式啟動庫（Axum + SSE + rust-embed）
 │       └── src/
-│           ├── api.rs                # REST API、防 DNS Rebinding / CSRF 護欄、Range 影音串流與區網配對驗證
+│           ├── api/                  # 模組化 REST API（dto, security, identity, messages, feed, peers, settings）
 │           ├── assets.rs             # 內嵌編譯後的 web/dist
 │           ├── lib.rs                # 嵌入式節點啟動介面（Desktop/Android 共用）
 │           └── main.rs               # Desktop CLI 入口與優雅關閉
 ├── mobile/
-│   └── android/                      # Android Kotlin/Gradle 獨立 App（四語 strings.xml、前景服務 + WebView）
-├── web/                              # 響應式 PWA 前端（Vite + React + TypeScript + Tailwind + 四語 i18n）
+│   └── android/                      # Android Kotlin/Gradle 獨立 App（四語 strings.xml、前景服務 + WebView + 電池優化引導）
+├── web/                              # 響應式 PWA 前端（Vite + React + TypeScript + Tailwind + 四語 i18n + Vitest）
 └── scripts/
-    ├── check-i18n.mjs                # 四語字典／佔位符／Android 字串與隱藏檔案按鈕完整性驗證
+    ├── check-i18n.mjs                # 四語字典／Android 字串／隱藏檔案按鈕與禁用原生彈窗檢查
     ├── demo-two-nodes.ps1            # Windows 本機雙節點實機 P2P 驗證腳本
     └── build-android.ps1             # Android NDK .so 編譯與 APK 打包腳本
 ```
@@ -162,11 +171,12 @@ HereOn 內建完整的 AI 代理控制介面，讓外部 AI 助手可在使用�
 ## 測試與驗證
 
 ```powershell
-# 前端型別、建置與四語完整性檢查
-cd web; npx tsc --noEmit; npm run build; cd ..
+# 前端型別、Vitest 單元測試、建置與四語完整性檢查
+cd web; npx tsc --noEmit; npm run test; npm run build; cd ..
 node scripts/check-i18n.mjs
 
-# Rust 嚴格 Clippy 與完整測試
+# Rust 格式、嚴格 Clippy 與完整測試
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -- --nocapture
 ```

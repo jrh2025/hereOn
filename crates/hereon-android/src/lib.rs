@@ -45,9 +45,10 @@ pub fn start_mobile_node_internal(data_dir: PathBuf, direct_only: bool) -> i32 {
     };
 
     if let Some(existing) = guard.as_ref()
-        && let Some(ref handle) = existing.handle {
-            return handle.port as i32;
-        }
+        && let Some(ref handle) = existing.handle
+    {
+        return handle.port as i32;
+    }
 
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -86,18 +87,20 @@ pub fn start_mobile_node_internal(data_dir: PathBuf, direct_only: bool) -> i32 {
 pub fn stop_mobile_node_internal() {
     if let Ok(mut guard) = slot().lock()
         && let Some(mut runtime) = guard.take()
-            && let Some(handle) = runtime.handle.take() {
-                runtime.rt.block_on(handle.shutdown());
-            }
+        && let Some(handle) = runtime.handle.take()
+    {
+        runtime.rt.block_on(handle.shutdown());
+    }
 }
 
 /// 通知內嵌節點手機網路切換或回到前景，立即重連所有離線好友。
 pub fn notify_mobile_network_changed_internal() {
     if let Ok(guard) = slot().lock()
         && let Some(ref runtime) = *guard
-            && let Some(ref handle) = runtime.handle {
-                runtime.rt.block_on(handle.notify_network_changed());
-            }
+        && let Some(ref handle) = runtime.handle
+    {
+        runtime.rt.block_on(handle.notify_network_changed());
+    }
 }
 
 /// Android JNI 入口：`HereonNative.startNode(dataDir: String, directOnly: Boolean): Int`
@@ -147,10 +150,7 @@ pub extern "system" fn Java_app_hereon_mobile_HereonNative_notifyNetworkChanged<
 /// # Safety
 /// `data_dir` 必須指向有效的以 NUL 結尾之 UTF-8 C 字串。
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn hereon_mobile_start(
-    data_dir: *const c_char,
-    direct_only: bool,
-) -> i32 {
+pub unsafe extern "C" fn hereon_mobile_start(data_dir: *const c_char, direct_only: bool) -> i32 {
     if data_dir.is_null() {
         return -1;
     }

@@ -16,11 +16,56 @@ use std::collections::{HashMap, HashSet};
 
 /// 常見繁體中文／英文停用字，避免無意義字詞污染本機興趣詞庫。
 const STOPWORDS: &[&str] = &[
-    "我們", "你們", "他們", "這個", "那個", "什麼", "怎麼", "為什麼", "因為", "所以", "但是",
-    "如果", "就是", "真的", "今天", "昨天", "明天", "現在", "已經", "可以", "沒有", "不是",
-    "非常", "很多", "一個", "一些", "這篇", "這裡", "那裡", "時候", "覺得", "看到", "大家",
-    "the", "and", "for", "with", "that", "this", "from", "have", "are", "was", "you", "your",
-    "http", "https", "www", "com", "org",
+    "我們",
+    "你們",
+    "他們",
+    "這個",
+    "那個",
+    "什麼",
+    "怎麼",
+    "為什麼",
+    "因為",
+    "所以",
+    "但是",
+    "如果",
+    "就是",
+    "真的",
+    "今天",
+    "昨天",
+    "明天",
+    "現在",
+    "已經",
+    "可以",
+    "沒有",
+    "不是",
+    "非常",
+    "很多",
+    "一個",
+    "一些",
+    "這篇",
+    "這裡",
+    "那裡",
+    "時候",
+    "覺得",
+    "看到",
+    "大家",
+    "the",
+    "and",
+    "for",
+    "with",
+    "that",
+    "this",
+    "from",
+    "have",
+    "are",
+    "was",
+    "you",
+    "your",
+    "http",
+    "https",
+    "www",
+    "com",
+    "org",
 ];
 
 /// 從貼文內文、標籤與超連結標題中萃取精煉關鍵字（支援繁體中文 2–3 字片語、英文單字與 `#標籤`）。
@@ -30,7 +75,10 @@ pub fn extract_keywords(text: &str, tags: &[String], link_titles: &[String]) -> 
 
     let mut push_kw = |kw: String| {
         let clean = kw.trim().to_lowercase();
-        if clean.chars().count() >= 2 && !STOPWORDS.contains(&clean.as_str()) && seen.insert(clean.clone()) {
+        if clean.chars().count() >= 2
+            && !STOPWORDS.contains(&clean.as_str())
+            && seen.insert(clean.clone())
+        {
             out.push(clean);
         }
     };
@@ -136,11 +184,11 @@ pub fn build_recommended_feed(
             candidate_posts.insert(post.post_id.clone(), post);
         } else if let Some(peer) = peer_map.get(&post.author_pubkey)
             && peer.is_allowed
-                && peer.relationship == RelationshipStatus::Accepted
-                && !store.is_post_tombstoned(&post.post_id)?
-            {
-                candidate_posts.insert(post.post_id.clone(), post);
-            }
+            && peer.relationship == RelationshipStatus::Accepted
+            && !store.is_post_tombstoned(&post.post_id)?
+        {
+            candidate_posts.insert(post.post_id.clone(), post);
+        }
     }
 
     // 2. 在線正式好友記憶體貼文
@@ -206,7 +254,9 @@ pub fn build_recommended_feed(
                 disliked_posts.insert(sig.post_id.clone());
             }
             if !sig.author_pubkey.is_empty() {
-                let entry = author_affinity.entry(sig.author_pubkey.clone()).or_insert(0.0);
+                let entry = author_affinity
+                    .entry(sig.author_pubkey.clone())
+                    .or_insert(0.0);
                 *entry = (*entry - 2.0).max(-4.0);
             }
         } else {
@@ -216,7 +266,9 @@ pub fn build_recommended_feed(
                     "like" | "video_play" => 1.5,
                     _ => 0.7,
                 };
-                *author_affinity.entry(sig.author_pubkey.clone()).or_insert(0.0) += boost;
+                *author_affinity
+                    .entry(sig.author_pubkey.clone())
+                    .or_insert(0.0) += boost;
             }
             if sig.media_type == "video" {
                 video_signal_count += 1;
@@ -244,9 +296,10 @@ pub fn build_recommended_feed(
 
     for post in candidate_posts.into_values() {
         if let Some(ref target_pk) = target_author
-            && post.author_pubkey != *target_pk {
-                continue;
-            }
+            && post.author_pubkey != *target_pk
+        {
+            continue;
+        }
         let is_self = post.author_pubkey == own_pubkey;
         let is_discovery = discovery_ids.contains(&post.post_id);
         let peer_opt = peer_map.get(&post.author_pubkey);
@@ -530,7 +583,10 @@ fn score_post_transparently(
     let media_score = media_base * settings.rec_media_weight;
 
     // 作者親密度
-    let raw_aff = author_affinity.get(&post.author_pubkey).copied().unwrap_or(0.0);
+    let raw_aff = author_affinity
+        .get(&post.author_pubkey)
+        .copied()
+        .unwrap_or(0.0);
     let affinity_score = if raw_aff >= 0.0 {
         (1.0 + raw_aff).ln() * settings.rec_affinity_weight
     } else {

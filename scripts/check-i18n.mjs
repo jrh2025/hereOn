@@ -202,10 +202,16 @@ function extractJsxInputTags(content) {
 
 function checkHiddenFileInputs() {
   const targets = [path.join(ROOT, 'web/src/App.tsx')];
-  const compDir = path.join(ROOT, 'web/src/components');
-  for (const entry of fs.readdirSync(compDir)) {
-    if (entry.endsWith('.tsx')) {
-      targets.push(path.join(compDir, entry));
+  const pendingDirs = [path.join(ROOT, 'web/src/components')];
+  while (pendingDirs.length > 0) {
+    const dir = pendingDirs.pop();
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        pendingDirs.push(fullPath);
+      } else if (entry.isFile() && entry.name.endsWith('.tsx')) {
+        targets.push(fullPath);
+      }
     }
   }
 
@@ -228,10 +234,43 @@ function checkHiddenFileInputs() {
   console.log(`[OK] 已驗證所有檔案選取元件（共 ${totalFileInputs} 處均已隱藏原生按鈕）`);
 }
 
+function checkNoNativeConfirmDialogs() {
+  const srcRoot = path.join(ROOT, 'web/src');
+  const pendingDirs = [srcRoot];
+  let checkedFiles = 0;
+
+  while (pendingDirs.length > 0) {
+    const dir = pendingDirs.pop();
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        pendingDirs.push(fullPath);
+      } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+        checkedFiles += 1;
+        const lines = fs.readFileSync(fullPath, 'utf8').split(/\r?\n/);
+        lines.forEach((line, idx) => {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
+            return;
+          }
+          if (/(?:window\.)?(?:confirm|alert)\s*\(/.test(trimmed)) {
+            fail(
+              `${path.relative(ROOT, fullPath)}:${idx + 1} 發現禁用原生彈窗 confirm()/alert()，請改用 useConfirm() 或 Toast：${trimmed}`,
+            );
+          }
+        });
+      }
+    }
+  }
+
+  console.log(`[OK] 已驗證前端原始碼無原生 confirm()/alert()（共檢查 ${checkedFiles} 支檔案）`);
+}
+
 try {
   checkWebLocales();
   checkAndroidStrings();
   checkHiddenFileInputs();
+  checkNoNativeConfirmDialogs();
 } catch (err) {
   fail(err instanceof Error ? err.message : String(err));
 }

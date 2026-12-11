@@ -1,15 +1,17 @@
-name: PR 與主幹自動化品質檢查（Clippy + 測試 + i18n）
+name: PR 與主幹自動化品質檢查（格式 + Clippy + 測試 + i18n + Android + 稽核）
 
 on:
   pull_request:
     branches: [ main, master ]
   push:
     branches: [ main, master ]
+  schedule:
+    - cron: "0 2 * * 1"
   workflow_dispatch:
 
 jobs:
   frontend-and-i18n:
-    name: 前端 TypeScript、建置與四語完整性檢查
+    name: 前端 TypeScript、Vitest 測試、建置與四語完整性檢查
     runs-on: ubuntu-latest
     steps:
       - name: 簽出程式碼
@@ -24,17 +26,18 @@ jobs:
         working-directory: web
         run: npm ci
 
-      - name: TypeScript 型別檢查與 Vite 建置
+      - name: TypeScript 型別檢查、Vitest 單元測試與 Vite 建置
         working-directory: web
         run: |
           npx tsc --noEmit
+          npm run test
           npm run build
 
-      - name: 檢查四國語言字典、Android 字串與隱藏檔案按鈕
+      - name: 檢查四國語言字典、Android 字串、隱藏檔案按鈕與禁用原生彈窗
         run: node scripts/check-i18n.mjs
 
   rust-quality:
-    name: Rust Clippy 與全套測試
+    name: Rust 格式、Clippy 與全套測試
     runs-on: ubuntu-latest
     steps:
       - name: 簽出程式碼
@@ -51,16 +54,101 @@ jobs:
           npm ci
           npm run build
 
-      - name: 設定 Rust 工具鏈（含 Clippy）
+      - name: 設定 Rust 工具鏈（含 rustfmt 與 clippy）
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
 
       - name: 快取 Cargo 依賴
         uses: Swatinem/rust-cache@v2
+
+      - name: 檢查 Rust 程式碼格式（cargo fmt）
+        run: cargo fmt --all -- --check
 
       - name: 執行嚴格 Clippy 靜態檢查
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: 執行 Workspace 單元與整合測試
         run: cargo test --workspace
+
+  android-check:
+    name: Android Kotlin 編譯與 Lint 檢查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 簽出程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 準備 Android SDK 36 與 Build-Tools
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "找不到 sdkmanager，目前 SDK_ROOT=$SDK_ROOT"
+            ls -la "$SDK_ROOT" || true
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: 設定 Gradle 快取
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 執行 Android Kotlin 編譯與 Lint 檢查
+        working-directory: mobile/android
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:compileDebugKotlin :app:lintDebug --no-daemon
+
+  security-audit:
+    name: 相依套件安全稽核（Rust + npm）
+    runs-on: ubuntu-latest
+    steps:
+      - name: 簽出程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: 執行 Rust 依賴弱點稽核（cargo audit）
+        id: cargo_audit
+        continue-on-error: true
+        shell: bash
+        run: |
+          cargo audit | tee cargo-audit.log
+
+      - name: 安裝 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 執行前端依賴高風險稽核（npm audit）
+        id: npm_audit
+        continue-on-error: true
+        working-directory: web
+        shell: bash
+        run: |
+          npm audit --audit-level=high | tee npm-audit.log
+
+      - name: 寫入安全性稽核摘要
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## 相依套件安全稽核結果"
+            echo ""
+            echo "- \`cargo audit\` 狀態：\`${{ steps.cargo_audit.outcome }}\`"
+            echo "- \`npm audit --audit-level=high\` 狀態：\`${{ steps.npm_audit.outcome }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

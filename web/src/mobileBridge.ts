@@ -22,6 +22,8 @@ interface AndroidBridge {
   clearSavedCredentials?: () => void;
   getAutoLoginPassword?: () => string;
   authenticateBiometric?: (requestId: string, title: string, subtitle: string) => void;
+  isIgnoringBatteryOptimizations?: () => boolean;
+  requestIgnoreBatteryOptimization?: () => boolean;
 }
 
 declare global {
@@ -286,4 +288,16 @@ export async function downloadBlobSafely(blob: Blob, filename: string): Promise<
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** 檢查 Android 是否已授予電池不受最佳化限制權限（桌面瀏覽器一律回傳 true）。 */
+export function isBatteryOptimizationIgnored(): boolean {
+  const bridge = window.HereonAndroid;
+  if (!bridge?.isAndroidApp?.()) return true;
+  return Boolean(bridge.isIgnoringBatteryOptimizations?.());
+}
+
+/** 引導開啟 Android「忽略電池最佳化 / 無限制」系統設定，失敗時回傳 false。 */
+export function requestBatteryOptimizationExemption(): boolean {
+  return Boolean(window.HereonAndroid?.requestIgnoreBatteryOptimization?.());
 }

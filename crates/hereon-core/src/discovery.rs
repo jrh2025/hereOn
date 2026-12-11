@@ -77,8 +77,10 @@ impl LanDiscovery {
             let mut joined_ifaces: HashSet<Ipv4Addr> = HashSet::new();
             let mut tick = interval(Duration::from_secs(3));
             let mut buf = [0u8; 8192];
-            let mcast_target = SocketAddr::V4(SocketAddrV4::new(LAN_MULTICAST_ADDR, LAN_DISCOVERY_PORT));
-            let bcast_target = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, LAN_DISCOVERY_PORT));
+            let mcast_target =
+                SocketAddr::V4(SocketAddrV4::new(LAN_MULTICAST_ADDR, LAN_DISCOVERY_PORT));
+            let bcast_target =
+                SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, LAN_DISCOVERY_PORT));
 
             loop {
                 tokio::select! {
@@ -251,9 +253,13 @@ fn collect_lan_ipv4_addrs() -> Vec<Ipv4Addr> {
     if let Ok(ifaces) = list_afinet_netifas() {
         for (_name, addr) in ifaces {
             if let IpAddr::V4(v4) = addr
-                && !v4.is_loopback() && !v4.is_unspecified() && !v4.is_link_local() && !out.contains(&v4) {
-                    out.push(v4);
-                }
+                && !v4.is_loopback()
+                && !v4.is_unspecified()
+                && !v4.is_link_local()
+                && !out.contains(&v4)
+            {
+                out.push(v4);
+            }
         }
     }
     out

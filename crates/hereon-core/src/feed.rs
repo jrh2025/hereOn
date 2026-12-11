@@ -92,9 +92,10 @@ impl EphemeralStore {
         let entry = self.peers.entry(peer_pubkey.to_string()).or_default();
         entry.last_seen_at = Utc::now().timestamp();
         if let Some(prev) = entry.posts.get(&post.post_id)
-            && prev.updated_at > post.updated_at {
-                return;
-            }
+            && prev.updated_at > post.updated_at
+        {
+            return;
+        }
         entry.posts.insert(post.post_id.clone(), post);
     }
 
@@ -104,9 +105,10 @@ impl EphemeralStore {
             return;
         }
         if let Some(prev) = self.global_comments.get(&comment.comment_id)
-            && prev.updated_at > comment.updated_at {
-                return;
-            }
+            && prev.updated_at > comment.updated_at
+        {
+            return;
+        }
         self.global_comments
             .insert(comment.comment_id.clone(), comment);
     }
@@ -129,15 +131,17 @@ impl EphemeralStore {
             .collect();
         for key in dup_keys {
             if let Some(prev) = self.global_reactions.get(&key)
-                && prev.updated_at > reaction.updated_at {
-                    return;
-                }
+                && prev.updated_at > reaction.updated_at
+            {
+                return;
+            }
             self.global_reactions.remove(&key);
         }
         if let Some(prev) = self.global_reactions.get(&reaction.reaction_id)
-            && prev.updated_at > reaction.updated_at {
-                return;
-            }
+            && prev.updated_at > reaction.updated_at
+        {
+            return;
+        }
         self.global_reactions
             .insert(reaction.reaction_id.clone(), reaction);
     }
@@ -309,15 +313,16 @@ impl EphemeralStore {
         let mut removed_comment_targets: Vec<String> = Vec::new();
         for state in self.peers.values_mut() {
             if let Some(post) = state.posts.get(&tombstone.post_id)
-                && post.author_pubkey == tombstone.author_pubkey {
-                    let media_ids: Vec<String> =
-                        post.media.iter().map(|m| m.media_id.clone()).collect();
-                    for mid in media_ids {
-                        state.media_bytes.remove(&mid);
-                    }
-                    state.posts.remove(&tombstone.post_id);
-                    removed = true;
+                && post.author_pubkey == tombstone.author_pubkey
+            {
+                let media_ids: Vec<String> =
+                    post.media.iter().map(|m| m.media_id.clone()).collect();
+                for mid in media_ids {
+                    state.media_bytes.remove(&mid);
                 }
+                state.posts.remove(&tombstone.post_id);
+                removed = true;
+            }
         }
         for c in self.global_comments.values() {
             if c.post_id == tombstone.post_id {
@@ -326,8 +331,9 @@ impl EphemeralStore {
         }
         self.global_comments
             .retain(|_, c| c.post_id != tombstone.post_id);
-        self.global_reactions
-            .retain(|_, r| r.post_id != tombstone.post_id && !removed_comment_targets.contains(&r.post_id));
+        self.global_reactions.retain(|_, r| {
+            r.post_id != tombstone.post_id && !removed_comment_targets.contains(&r.post_id)
+        });
         if self
             .public_discovery_posts
             .get(&tombstone.post_id)
@@ -352,11 +358,12 @@ impl EphemeralStore {
         }
         let removed_comment = self.global_comments.remove(&tombstone.comment_id);
         if let Some(c) = removed_comment
-            && let Some(state) = self.peers.get_mut(&c.author_pubkey) {
-                for m in &c.media {
-                    state.media_bytes.remove(&m.media_id);
-                }
+            && let Some(state) = self.peers.get_mut(&c.author_pubkey)
+        {
+            for m in &c.media {
+                state.media_bytes.remove(&m.media_id);
             }
+        }
         let reaction_target = format!("comment:{}", tombstone.comment_id);
         self.global_reactions
             .retain(|_, r| r.post_id != reaction_target);
@@ -411,11 +418,11 @@ pub fn build_chronological_feed(
             merged.insert(post.post_id.clone(), post);
         } else if let Some(peer) = peer_map.get(&post.author_pubkey)
             && peer.is_allowed
-                && peer.relationship == RelationshipStatus::Accepted
-                && !store.is_post_tombstoned(&post.post_id)?
-            {
-                merged.insert(post.post_id.clone(), post);
-            }
+            && peer.relationship == RelationshipStatus::Accepted
+            && !store.is_post_tombstoned(&post.post_id)?
+        {
+            merged.insert(post.post_id.clone(), post);
+        }
     }
 
     // 2. 合併記憶體在線好友貼文（若對方已互加好友且允許中；已存在則以即時記憶體為補充或去重）
@@ -525,11 +532,11 @@ pub fn search_filtered_feed(
             merged.insert(post.post_id.clone(), post);
         } else if let Some(peer) = peer_map.get(&post.author_pubkey)
             && peer.is_allowed
-                && peer.relationship == RelationshipStatus::Accepted
-                && !store.is_post_tombstoned(&post.post_id)?
-            {
-                merged.insert(post.post_id.clone(), post);
-            }
+            && peer.relationship == RelationshipStatus::Accepted
+            && !store.is_post_tombstoned(&post.post_id)?
+        {
+            merged.insert(post.post_id.clone(), post);
+        }
     }
 
     let q_lower = q.to_lowercase();
@@ -582,13 +589,15 @@ pub fn search_filtered_feed(
         .into_values()
         .filter(|post| {
             if let Some(ref target_author) = author_filter
-                && post.author_pubkey != *target_author {
-                    return false;
-                }
+                && post.author_pubkey != *target_author
+            {
+                return false;
+            }
             if let Some(min_ts) = min_created_at
-                && post.created_at < min_ts {
-                    return false;
-                }
+                && post.created_at < min_ts
+            {
+                return false;
+            }
             if let Some(ref mf) = media_filter {
                 let match_media = match mf.as_str() {
                     "image" => post.media.iter().any(|m| m.media_type == "image"),
@@ -656,10 +665,7 @@ pub(crate) fn merge_single_reactions_for_target(
             }
         }
     }
-    let mut list: Vec<Reaction> = by_author
-        .into_values()
-        .filter(|r| r.active)
-        .collect();
+    let mut list: Vec<Reaction> = by_author.into_values().filter(|r| r.active).collect();
     list.sort_by_key(|r| r.updated_at);
     list
 }
@@ -705,9 +711,10 @@ pub(crate) fn assemble_feed_result(
 
     for post in candidates {
         if let Some(ref target_pk) = target_author
-            && post.author_pubkey != *target_pk {
-                continue;
-            }
+            && post.author_pubkey != *target_pk
+        {
+            continue;
+        }
         let is_self = post.author_pubkey == own_pubkey;
         let peer_opt = peer_map.get(&post.author_pubkey);
         if !is_self {
@@ -733,9 +740,10 @@ pub(crate) fn assemble_feed_result(
                             continue;
                         }
                     } else if let Some(peer) = peer_opt
-                        && !peer.circles.iter().any(|c| c == circle) {
-                            continue;
-                        }
+                        && !peer.circles.iter().any(|c| c == circle)
+                    {
+                        continue;
+                    }
                 }
                 _ => {}
             }

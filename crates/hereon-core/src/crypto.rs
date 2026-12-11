@@ -3,8 +3,8 @@
 use crate::error::{HereonError, Result};
 use crate::models::{
     Comment, CommentTombstone, DirectMessage, DmTombstone, EncryptedKeyBlob, LanBeacon, LinkItem,
-    MediaAsset, PeerTicket, Post, PostTombstone, Reaction, SignedFriendAccept,
-    SignedFriendRequest, SignedViewReceipt,
+    MediaAsset, PeerTicket, Post, PostTombstone, Reaction, SignedFriendAccept, SignedFriendRequest,
+    SignedViewReceipt,
 };
 use argon2::Argon2;
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -31,7 +31,8 @@ const RECOVERY_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 /// 使用作業系統密碼學亂數產生器產生 32 位元組隨機私鑰種子。
 pub fn generate_secret_bytes() -> Result<[u8; 32]> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| HereonError::Crypto(format!("產生隨機金鑰失敗：{e}")))?;
+    getrandom::fill(&mut bytes)
+        .map_err(|e| HereonError::Crypto(format!("產生隨機金鑰失敗：{e}")))?;
     Ok(bytes)
 }
 
@@ -177,7 +178,9 @@ pub fn normalize_security_answer(raw: &str) -> Result<String> {
         .join(" ")
         .to_lowercase();
     if norm.is_empty() {
-        return Err(HereonError::InvalidInput("安全問題答案不可為空".to_string()));
+        return Err(HereonError::InvalidInput(
+            "安全問題答案不可為空".to_string(),
+        ));
     }
     Ok(format!("hereon-secqa-v1:{norm}"))
 }
@@ -600,7 +603,10 @@ pub fn verify_comment(comment: &Comment) -> bool {
     let Ok(sig) = decode_signature(&comment.signature) else {
         return false;
     };
-    if vk.verify(&comment_canonical_bytes_v2(comment), &sig).is_ok() {
+    if vk
+        .verify(&comment_canonical_bytes_v2(comment), &sig)
+        .is_ok()
+    {
         return true;
     }
     if comment.links.is_empty() && comment.media.is_empty() && comment.updated_at == 0 {
@@ -621,10 +627,7 @@ fn comment_tombstone_canonical_bytes(t: &CommentTombstone) -> Vec<u8> {
 }
 
 /// 簽署刪除留言墓碑。
-pub fn sign_comment_tombstone(
-    signing_key: &SigningKey,
-    tombstone: &CommentTombstone,
-) -> String {
+pub fn sign_comment_tombstone(signing_key: &SigningKey, tombstone: &CommentTombstone) -> String {
     let bytes = comment_tombstone_canonical_bytes(tombstone);
     hex::encode(signing_key.sign(&bytes).to_bytes())
 }

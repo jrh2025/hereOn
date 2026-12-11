@@ -16,6 +16,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -628,6 +630,41 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 pendingSaveBytes = decoded
                 saveBackupLauncher.launch(filename.ifBlank { "hereon-backup.hereon-backup" })
+            }
+        }
+
+        @JavascriptInterface
+        fun isIgnoringBatteryOptimizations(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            return pm.isIgnoringBatteryOptimizations(packageName)
+        }
+
+        @SuppressLint("BatteryLife")
+        @JavascriptInterface
+        fun requestIgnoreBatteryOptimization(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+            return try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+                true
+            } catch (_: Throwable) {
+                try {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    true
+                } catch (_: Throwable) {
+                    try {
+                        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(details)
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
             }
         }
     }

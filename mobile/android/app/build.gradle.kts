@@ -20,8 +20,32 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("HEREON_KEYSTORE_PATH")?.trim().orEmpty()
+    val releaseStorePassword = System.getenv("HEREON_KEYSTORE_PASSWORD").orEmpty()
+    val releaseKeyAlias = System.getenv("HEREON_KEY_ALIAS").orEmpty()
+    val releaseKeyPassword = System.getenv("HEREON_KEY_PASSWORD").orEmpty()
+    val hasReleaseSigning = releaseKeystorePath.isNotEmpty() &&
+        file(releaseKeystorePath).exists() &&
+        releaseStorePassword.isNotEmpty() &&
+        releaseKeyAlias.isNotEmpty() &&
+        releaseKeyPassword.isNotEmpty()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

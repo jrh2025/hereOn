@@ -92,9 +92,27 @@ $sdkEscaped = $env:ANDROID_HOME -replace '\\', '\\'
     [System.Text.Encoding]::ASCII
 )
 
+$hasReleaseSigning = $false
+if (
+    $env:HEREON_KEYSTORE_PATH -and
+    (Test-Path $env:HEREON_KEYSTORE_PATH) -and
+    $env:HEREON_KEYSTORE_PASSWORD -and
+    $env:HEREON_KEY_ALIAS -and
+    $env:HEREON_KEY_PASSWORD
+) {
+    $hasReleaseSigning = $true
+}
+
+$gradleTask = if ($hasReleaseSigning) { "assembleRelease" } else { "assembleDebug" }
+if ($hasReleaseSigning) {
+    Write-Host "已偵測正式簽章 Keystore，將執行 assembleRelease 建置正式版 APK。" -ForegroundColor Green
+} else {
+    Write-Host "未設定 HEREON_KEYSTORE_* 環境變數，安全回退執行 assembleDebug 建置測試 APK。" -ForegroundColor Yellow
+}
+
 # 若本機處於代理憑證攔截環境（SSL_CERT_FILE / HTTPS_PROXY），動態建立暫存 JKS truststore 供 Gradle 使用
 $tempTrustStore = $null
-$gradleArgs = @("assembleDebug", "--no-daemon")
+$gradleArgs = @($gradleTask, "--no-daemon")
 if ($env:SSL_CERT_FILE -and (Test-Path $env:SSL_CERT_FILE)) {
     $cacertsPath = Join-Path $env:JAVA_HOME "lib\security\cacerts"
     if (Test-Path $cacertsPath) {
@@ -136,7 +154,11 @@ finally {
     }
 }
 
-$apkPath = Join-Path $Root "mobile\android\app\build\outputs\apk\debug\app-debug.apk"
+$apkPath = if ($hasReleaseSigning) {
+    Join-Path $Root "mobile\android\app\build\outputs\apk\release\app-release.apk"
+} else {
+    Join-Path $Root "mobile\android\app\build\outputs\apk\debug\app-debug.apk"
+}
 if (-not (Test-Path $apkPath)) {
     Write-Host "找不到建置產出：$apkPath" -ForegroundColor Red
     exit 1

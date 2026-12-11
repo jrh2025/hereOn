@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Ban,
   BellRing,
@@ -32,7 +32,11 @@ import type {
   SuggestedFriend,
   TicketPayload,
 } from '../types';
-import { QrScannerModal } from './QrScannerModal';
+import { useConfirm } from './ConfirmDialog';
+
+const QrScannerModal = lazy(() =>
+  import('./QrScannerModal').then((m) => ({ default: m.QrScannerModal })),
+);
 import { Avatar } from './Avatar';
 
 interface Props {
@@ -59,6 +63,7 @@ export const PeersPanel: React.FC<Props> = ({
   onToast,
 }) => {
   const { t, translateCircle } = useI18n();
+  const confirmDialog = useConfirm();
   const [myTicket, setMyTicket] = useState<TicketPayload | null>(null);
   const [nearby, setNearby] = useState<DiscoveredPeer[]>([]);
   const [suggestions, setSuggestions] = useState<SuggestedFriend[]>([]);
@@ -742,7 +747,13 @@ export const PeersPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          if (confirm(t('peers.removeConfirm', { name: peer.alias }))) {
+                          const ok = await confirmDialog({
+                            title: t('peers.removeModalTitle'),
+                            message: t('peers.removeConfirm', { name: peer.alias }),
+                            confirmLabel: t('peers.removeTitle'),
+                            tone: 'danger',
+                          });
+                          if (ok) {
                             await api.deletePeer(peer.peer_pubkey);
                             onRefresh();
                             loadDiscovery();
@@ -961,14 +972,16 @@ export const PeersPanel: React.FC<Props> = ({
         </section>
       )}
 
-      <QrScannerModal
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onDecoded={(code) => {
-          setTicketInput(code);
-          onToast(t('peers.scannedToast'));
-        }}
-      />
+      <Suspense fallback={null}>
+        <QrScannerModal
+          open={scannerOpen}
+          onClose={() => setScannerOpen(false)}
+          onDecoded={(code) => {
+            setTicketInput(code);
+            onToast(t('peers.scannedToast'));
+          }}
+        />
+      </Suspense>
     </div>
   );
 };

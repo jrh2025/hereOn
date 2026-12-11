@@ -39,5 +39,9 @@ pub async fn serve_static(uri: Uri) -> Response {
             .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
     }
 
-    (StatusCode::NOT_FOUND, "找不到前端資源，請先於 web/ 執行 npm run build").into_response()
+    (
+        StatusCode::NOT_FOUND,
+        "找不到前端資源，請先於 web/ 執行 npm run build",
+    )
+        .into_response()
 }

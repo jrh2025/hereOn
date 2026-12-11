@@ -82,7 +82,8 @@ mod tests {
         assert!(!verify_post(&tampered_text));
 
         // 竄改多媒體雜湊亦應驗簽失敗（修補原報告草案漏洞）
-        post.media[0].file_hash = "0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        post.media[0].file_hash =
+            "0000000000000000000000000000000000000000000000000000000000000000".to_string();
         assert!(!verify_post(&post));
     }
 
@@ -103,7 +104,14 @@ mod tests {
             )
             .unwrap();
         store
-            .create_local_post(&sk, "測試者", None, "另一篇關於咖啡烘焙筆記", vec![], vec![])
+            .create_local_post(
+                &sk,
+                "測試者",
+                None,
+                "另一篇關於咖啡烘焙筆記",
+                vec![],
+                vec![],
+            )
             .unwrap();
 
         // 3 字以上走 FTS5 trigram
@@ -156,7 +164,14 @@ mod tests {
         p_a1.signature = crypto::sign_post(&sk_a, &p_a1);
 
         let mut p_a2 = store_a
-            .create_local_post(&sk_a, "阿明", None, "這則含有劇透關鍵字請靜音", vec![], vec![])
+            .create_local_post(
+                &sk_a,
+                "阿明",
+                None,
+                "這則含有劇透關鍵字請靜音",
+                vec![],
+                vec![],
+            )
             .unwrap();
         p_a2.created_at = 2000;
         p_a2.signature = crypto::sign_post(&sk_a, &p_a2);
@@ -220,7 +235,14 @@ mod tests {
             .save_local_media("p1", "pic.png", "image/png", b"png-binary-content")
             .unwrap();
         let post = store
-            .create_local_post(&sk, "備份測試者", None, "備份保留貼文內容", vec![], vec![media.clone()])
+            .create_local_post(
+                &sk,
+                "備份測試者",
+                None,
+                "備份保留貼文內容",
+                vec![],
+                vec![media.clone()],
+            )
             .unwrap();
 
         let backup_blob = store.export_encrypted_backup("backup-pw-999").unwrap();
@@ -375,7 +397,13 @@ mod tests {
         let status_after = eph_b.read().await.peer_status(&id_a.pubkey);
         assert!(!status_after.online);
         assert_eq!(status_after.ephemeral_post_count, 0);
-        assert!(eph_b.read().await.get_media_bytes(&media.media_id).is_none());
+        assert!(
+            eph_b
+                .read()
+                .await
+                .get_media_bytes(&media.media_id)
+                .is_none()
+        );
 
         // 測試簽章刪文墓碑（在快取模式下確保甲刪文後，乙也會抹除）
         let mut settings_b = store_b.get_settings().unwrap();
@@ -430,7 +458,14 @@ mod tests {
 
         // 乙預先發佈一則私密動態
         let post_b = store_b
-            .create_local_post(&sk_b, "乙確認方", None, "只有成為好友才看得到", vec![], vec![])
+            .create_local_post(
+                &sk_b,
+                "乙確認方",
+                None,
+                "只有成為好友才看得到",
+                vec![],
+                vec![],
+            )
             .unwrap();
 
         let eph_a = Arc::new(RwLock::new(EphemeralStore::new()));
@@ -460,7 +495,12 @@ mod tests {
 
         // 2. 甲主動送出類 FB 好友邀請
         let delivery = node_a
-            .send_friend_request(&discovered_b.ticket, None, &["摯友".to_string()], "嗨！加個好友")
+            .send_friend_request(
+                &discovered_b.ticket,
+                None,
+                &["摯友".to_string()],
+                "嗨！加個好友",
+            )
             .await
             .unwrap();
         assert_eq!(delivery, FriendRequestDelivery::Delivered);
@@ -485,10 +525,11 @@ mod tests {
         let mut accepted_on_a = false;
         for _ in 0..20 {
             if let Ok(Some(p)) = store_a.get_peer(&id_b.pubkey)
-                && p.relationship == RelationshipStatus::Accepted {
-                    accepted_on_a = true;
-                    break;
-                }
+                && p.relationship == RelationshipStatus::Accepted
+            {
+                accepted_on_a = true;
+                break;
+            }
             sleep(Duration::from_millis(150)).await;
         }
         assert!(accepted_on_a, "甲應自動收到乙的接受確認而升級為正式好友");
@@ -510,7 +551,11 @@ mod tests {
                 },
             )
             .unwrap();
-            if feed_a.items.iter().any(|i| i.post.post_id == post_b.post_id) {
+            if feed_a
+                .items
+                .iter()
+                .any(|i| i.post.post_id == post_b.post_id)
+            {
                 saw_post_b = true;
                 break;
             }
@@ -692,7 +737,13 @@ mod tests {
 
         let ticket_b_json = serde_json::to_string(&ticket_b).unwrap();
         store
-            .upsert_peer(&pk_b, "乙暱稱", &["摯友".to_string()], true, Some(&ticket_b_json))
+            .upsert_peer(
+                &pk_b,
+                "乙暱稱",
+                &["摯友".to_string()],
+                true,
+                Some(&ticket_b_json),
+            )
             .unwrap();
 
         let mut eph = EphemeralStore::new();
@@ -727,24 +778,48 @@ mod tests {
         let (tx_a, _) = broadcast::channel(32);
         let (tx_b, _) = broadcast::channel(32);
 
-        let node_a =
-            P2pNode::start_with_options(Arc::clone(&store_a), Arc::clone(&eph_a), &sk_a, true, false, tx_a)
-                .await
-                .unwrap();
-        let node_b =
-            P2pNode::start_with_options(Arc::clone(&store_b), Arc::clone(&eph_b), &sk_b, true, false, tx_b)
-                .await
-                .unwrap();
+        let node_a = P2pNode::start_with_options(
+            Arc::clone(&store_a),
+            Arc::clone(&eph_a),
+            &sk_a,
+            true,
+            false,
+            tx_a,
+        )
+        .await
+        .unwrap();
+        let node_b = P2pNode::start_with_options(
+            Arc::clone(&store_b),
+            Arc::clone(&eph_b),
+            &sk_b,
+            true,
+            false,
+            tx_b,
+        )
+        .await
+        .unwrap();
 
         let ta_json = serde_json::to_string(&node_a.my_ticket().unwrap()).unwrap();
         let tb_json = serde_json::to_string(&node_b.my_ticket().unwrap()).unwrap();
         let tc_json = serde_json::to_string(&ticket_c).unwrap();
 
         store_a
-            .upsert_peer(&id_b.pubkey, "朋友乙", &["摯友".to_string()], true, Some(&tb_json))
+            .upsert_peer(
+                &id_b.pubkey,
+                "朋友乙",
+                &["摯友".to_string()],
+                true,
+                Some(&tb_json),
+            )
             .unwrap();
         store_b
-            .upsert_peer(&id_a.pubkey, "節點甲", &["摯友".to_string()], true, Some(&ta_json))
+            .upsert_peer(
+                &id_a.pubkey,
+                "節點甲",
+                &["摯友".to_string()],
+                true,
+                Some(&ta_json),
+            )
             .unwrap();
         // 乙的好友丙
         store_b
@@ -760,7 +835,10 @@ mod tests {
             .list_friend_suggestions(&id_a.pubkey, &peers_a);
         assert_eq!(live_suggestions.len(), 1);
         assert_eq!(live_suggestions[0].pubkey, pk_c);
-        assert_eq!(live_suggestions[0].mutual_friends, vec!["朋友乙".to_string()]);
+        assert_eq!(
+            live_suggestions[0].mutual_friends,
+            vec!["朋友乙".to_string()]
+        );
         assert_eq!(live_suggestions[0].mutual_count, 1);
 
         node_a.shutdown().await;
@@ -815,8 +893,12 @@ mod tests {
         );
 
         // 3. 同一人對同一貼文只能保留一種心情圖示
-        store.toggle_local_reaction(&sk_a, &post.post_id, "👍").unwrap();
-        store.toggle_local_reaction(&sk_a, &post.post_id, "❤️").unwrap();
+        store
+            .toggle_local_reaction(&sk_a, &post.post_id, "👍")
+            .unwrap();
+        store
+            .toggle_local_reaction(&sk_a, &post.post_id, "❤️")
+            .unwrap();
         let rx_map = store.list_persisted_reactions_grouped().unwrap();
         let active_emojis: Vec<&str> = rx_map[&post.post_id]
             .iter()
@@ -826,7 +908,9 @@ mod tests {
         assert_eq!(active_emojis, vec!["❤️"], "切換心情後應僅保留最後一種");
 
         // 再次點相同 emoji 則取消收回
-        store.toggle_local_reaction(&sk_a, &post.post_id, "❤️").unwrap();
+        store
+            .toggle_local_reaction(&sk_a, &post.post_id, "❤️")
+            .unwrap();
         let rx_map2 = store.list_persisted_reactions_grouped().unwrap();
         assert!(rx_map2[&post.post_id].iter().all(|r| !r.active));
 
@@ -847,7 +931,12 @@ mod tests {
         assert_eq!(comment.links.len(), 1);
         assert_eq!(comment.media.len(), 1);
         assert!(verify_comment(&comment));
-        assert!(store.find_local_own_media_file(&c_media.media_id).unwrap().is_some());
+        assert!(
+            store
+                .find_local_own_media_file(&c_media.media_id)
+                .unwrap()
+                .is_some()
+        );
 
         // 留言單人單一心情
         let c_target = format!("comment:{}", comment.comment_id);
@@ -868,16 +957,26 @@ mod tests {
                 .is_err()
         );
         let edited_c = store
-            .edit_local_comment(&sk_a, &comment.comment_id, "修正照片連結 https://hereon.app/ok")
+            .edit_local_comment(
+                &sk_a,
+                &comment.comment_id,
+                "修正照片連結 https://hereon.app/ok",
+            )
             .unwrap();
         assert!(edited_c.updated_at > 0);
         assert_eq!(edited_c.links[0].url, "https://hereon.app/ok");
         assert!(verify_comment(&edited_c));
 
         // 5. 貼文觸及人數（不計入作者本人，去重計算多位不同觀看者）
-        store.record_post_reach(&post.post_id, &id_a.pubkey).unwrap();
-        store.record_post_reach(&post.post_id, &id_other.pubkey).unwrap();
-        store.record_post_reach(&post.post_id, &id_other.pubkey).unwrap();
+        store
+            .record_post_reach(&post.post_id, &id_a.pubkey)
+            .unwrap();
+        store
+            .record_post_reach(&post.post_id, &id_other.pubkey)
+            .unwrap();
+        store
+            .record_post_reach(&post.post_id, &id_other.pubkey)
+            .unwrap();
         let pk_third = "d".repeat(64);
         store.record_post_reach(&post.post_id, &pk_third).unwrap();
         let reach_map = store.list_own_post_reach_counts(&id_a.pubkey).unwrap();
@@ -970,10 +1069,26 @@ mod tests {
 
         let mut eph = EphemeralStore::new();
         let p_a = store
-            .create_local_post_with_visibility(&sk_a, "好友甲", None, "甲的日常貼文", vec![], vec![], "friends")
+            .create_local_post_with_visibility(
+                &sk_a,
+                "好友甲",
+                None,
+                "甲的日常貼文",
+                vec![],
+                vec![],
+                "friends",
+            )
             .unwrap();
         let p_b = store
-            .create_local_post_with_visibility(&sk_b, "好友乙", None, "乙的日常貼文", vec![], vec![], "friends")
+            .create_local_post_with_visibility(
+                &sk_b,
+                "好友乙",
+                None,
+                "乙的日常貼文",
+                vec![],
+                vec![],
+                "friends",
+            )
             .unwrap();
         eph.insert_peer_post(&pk_a, p_a.clone());
         eph.insert_peer_post(&pk_b, p_b);
@@ -1004,14 +1119,22 @@ mod tests {
         // 1. 驗證密碼確認與變更登入密碼（不改變身分公鑰）
         assert!(store.verify_identity_password("old-pass-123").unwrap());
         assert!(!store.verify_identity_password("wrong-pw").unwrap());
-        store.change_identity_password("old-pass-123", "new-pass-456").unwrap();
+        store
+            .change_identity_password("old-pass-123", "new-pass-456")
+            .unwrap();
         assert!(store.unlock_identity("old-pass-123").is_err());
         let (unlocked_me, _) = store.unlock_identity("new-pass-456").unwrap();
         assert_eq!(unlocked_me.pubkey, me.pubkey);
 
         // 2. 上傳頭像與封面並驗證可從 find_media_file / find_local_own_media_file 取回
         let avatar = store
-            .save_local_profile_media(&me.pubkey, "avatar", "avatar.jpg", "image/jpeg", b"fake-avatar-bytes")
+            .save_local_profile_media(
+                &me.pubkey,
+                "avatar",
+                "avatar.jpg",
+                "image/jpeg",
+                b"fake-avatar-bytes",
+            )
             .unwrap();
         let updated_id = store
             .set_identity_profile_media("avatar", Some(avatar.media_id.clone()))
@@ -1020,7 +1143,12 @@ mod tests {
             updated_id.profile.avatar_media_id.as_deref(),
             Some(avatar.media_id.as_str())
         );
-        assert!(store.find_local_own_media_file(&avatar.media_id).unwrap().is_some());
+        assert!(
+            store
+                .find_local_own_media_file(&avatar.media_id)
+                .unwrap()
+                .is_some()
+        );
 
         // 3. 加密私訊儲存、接收驗簽、未讀計數與已讀更新
         let sk_friend = ed25519_dalek::SigningKey::from_bytes(&[22u8; 32]);
@@ -1043,7 +1171,12 @@ mod tests {
             .unwrap();
         assert!(crypto::verify_direct_message(&dm_out));
         assert_eq!(dm_out.links.len(), 1);
-        assert!(store.find_local_own_media_file(&dm_media.media_id).unwrap().is_some());
+        assert!(
+            store
+                .find_local_own_media_file(&dm_media.media_id)
+                .unwrap()
+                .is_some()
+        );
 
         // 模擬好友寄來一則已簽章私訊
         let mut dm_in = DirectMessage {
@@ -1064,7 +1197,9 @@ mod tests {
         let stats_before = store.list_dm_conversation_stats(&me.pubkey).unwrap();
         assert_eq!(stats_before.get(&pk_friend).map(|(_, u)| *u), Some(1));
 
-        let read_ts = store.mark_dm_conversation_read(&pk_friend, &me.pubkey).unwrap();
+        let read_ts = store
+            .mark_dm_conversation_read(&pk_friend, &me.pubkey)
+            .unwrap();
         assert!(read_ts > 0);
         let stats_after = store.list_dm_conversation_stats(&me.pubkey).unwrap();
         assert_eq!(stats_after.get(&pk_friend).map(|(_, u)| *u), Some(0));
@@ -1118,7 +1253,14 @@ mod tests {
         assert!(rec_key.starts_with("HRN1-"));
 
         let post = store
-            .create_local_post(&sk, "忘記密碼測試者", None, "重設密碼後仍應保留的重要貼文", vec![], vec![])
+            .create_local_post(
+                &sk,
+                "忘記密碼測試者",
+                None,
+                "重設密碼後仍應保留的重要貼文",
+                vec![],
+                vec![],
+            )
             .unwrap();
 
         let status = store.get_recovery_status().unwrap();
@@ -1135,7 +1277,11 @@ mod tests {
         ));
 
         // 3. 使用省略前綴、小寫且無連字號的救援碼重設密碼，確認原公鑰、私鑰與貼文完好無缺
-        let stripped = rec_key.strip_prefix("HRN1-").unwrap().replace('-', "").to_lowercase();
+        let stripped = rec_key
+            .strip_prefix("HRN1-")
+            .unwrap()
+            .replace('-', "")
+            .to_lowercase();
         let (rec_info, rec_sk) = store
             .reset_password_with_recovery_key(&stripped, "recovered-pw-1")
             .unwrap();
@@ -1144,7 +1290,10 @@ mod tests {
         assert!(store.unlock_identity("init-pass-1234").is_err());
         assert!(store.unlock_identity("recovered-pw-1").is_ok());
         assert_eq!(store.list_persisted_posts(false, 20).unwrap().len(), 1);
-        assert_eq!(store.list_persisted_posts(false, 20).unwrap()[0].post_id, post.post_id);
+        assert_eq!(
+            store.list_persisted_posts(false, 20).unwrap()[0].post_id,
+            post.post_id
+        );
 
         // 4. 輪替新救援碼後，舊救援碼立即失效、新救援碼有效
         let (new_rec_key, _) = store.regenerate_recovery_key("recovered-pw-1").unwrap();
@@ -1153,7 +1302,11 @@ mod tests {
             store.reset_password_with_recovery_key(&rec_key, "another-pw"),
             Err(HereonError::Auth(_))
         ));
-        assert!(store.reset_password_with_recovery_key(&new_rec_key, "recovered-pw-2").is_ok());
+        assert!(
+            store
+                .reset_password_with_recovery_key(&new_rec_key, "recovered-pw-2")
+                .is_ok()
+        );
 
         // 5. 安全問題答案不區分大小寫與多餘空白，錯誤答案應失敗
         assert!(matches!(
@@ -1199,9 +1352,19 @@ mod tests {
             .save_dm_media("pending", "dm.png", "image/png", b"dm-img-bytes")
             .unwrap();
         let dm_from_a = store_a
-            .create_local_dm(&sk_a, &id_b.pubkey, "等會要收回的訊息", vec![], vec![media.clone()])
+            .create_local_dm(
+                &sk_a,
+                &id_b.pubkey,
+                "等會要收回的訊息",
+                vec![],
+                vec![media.clone()],
+            )
             .unwrap();
-        assert!(store_b.upsert_incoming_dm(&id_b.pubkey, &dm_from_a).unwrap());
+        assert!(
+            store_b
+                .upsert_incoming_dm(&id_b.pubkey, &dm_from_a)
+                .unwrap()
+        );
         assert_eq!(store_b.list_dm_messages(&id_a.pubkey, 50).unwrap().len(), 1);
 
         // 甲端刪除自己發送的訊息，產生有效簽章墓碑且附件檔案已被刪除
@@ -1209,7 +1372,12 @@ mod tests {
         assert_eq!(peer_pk, id_b.pubkey);
         let tomb = tomb_opt.expect("發送方刪除應產生簽章墓碑");
         assert!(crypto::verify_dm_tombstone(&tomb));
-        assert!(store_a.find_local_own_media_file(&media.media_id).unwrap().is_none());
+        assert!(
+            store_a
+                .find_local_own_media_file(&media.media_id)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             store_a
                 .list_dm_tombstones_for_sync(&id_a.pubkey, &id_b.pubkey, 20)
@@ -1219,10 +1387,28 @@ mod tests {
         );
 
         // 乙端套用甲端墓碑後該訊息被清除，且後續重複同步該訊息也不會復活
-        assert!(store_b.apply_remote_dm_tombstone(&id_b.pubkey, &tomb).unwrap());
-        assert!(store_b.list_dm_messages(&id_a.pubkey, 50).unwrap().is_empty());
-        assert!(!store_b.upsert_incoming_dm(&id_b.pubkey, &dm_from_a).unwrap());
-        assert!(store_b.list_dm_messages(&id_a.pubkey, 50).unwrap().is_empty());
+        assert!(
+            store_b
+                .apply_remote_dm_tombstone(&id_b.pubkey, &tomb)
+                .unwrap()
+        );
+        assert!(
+            store_b
+                .list_dm_messages(&id_a.pubkey, 50)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !store_b
+                .upsert_incoming_dm(&id_b.pubkey, &dm_from_a)
+                .unwrap()
+        );
+        assert!(
+            store_b
+                .list_dm_messages(&id_a.pubkey, 50)
+                .unwrap()
+                .is_empty()
+        );
 
         // 2. 乙端寄出兩則私訊給甲端；甲端先單獨刪除第 1 則（本機刪除），確認同步重送不會復活
         let dm_b1 = store_b
@@ -1242,7 +1428,12 @@ mod tests {
         // 3. 甲端清空與乙端的整段對話，殘餘訊息歸零且乙端重新補同步也不會復活
         let cleared = store_a.clear_dm_conversation(&id_b.pubkey).unwrap();
         assert_eq!(cleared, 1);
-        assert!(store_a.list_dm_messages(&id_b.pubkey, 50).unwrap().is_empty());
+        assert!(
+            store_a
+                .list_dm_messages(&id_b.pubkey, 50)
+                .unwrap()
+                .is_empty()
+        );
         assert!(!store_a.upsert_incoming_dm(&id_a.pubkey, &dm_b2).unwrap());
     }
 

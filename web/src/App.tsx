@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
   Home,
@@ -20,19 +20,37 @@ import {
 import { api } from './api';
 import { initAiBridge } from './aiBridge';
 import { useI18n } from './i18n';
-import { AboutMePanel } from './components/AboutMePanel';
 import { Avatar } from './components/Avatar';
 import { Composer } from './components/Composer';
-import { FriendProfilePanel } from './components/FriendProfilePanel';
-import { MessagesPanel } from './components/MessagesPanel';
-import { PeersPanel } from './components/PeersPanel';
 import { PostCard } from './components/PostCard';
-import { RecommendTuner } from './components/RecommendTuner';
-import { RulesPanel } from './components/RulesPanel';
-import { SearchPanel } from './components/SearchPanel';
-import { SettingsPanel } from './components/SettingsPanel';
 import { UnlockScreen } from './components/UnlockScreen';
+import { useNodeEvents } from './hooks/useNodeEvents';
 import { markManualLogout } from './mobileBridge';
+
+const AboutMePanel = lazy(() =>
+  import('./components/AboutMePanel').then((m) => ({ default: m.AboutMePanel })),
+);
+const FriendProfilePanel = lazy(() =>
+  import('./components/FriendProfilePanel').then((m) => ({ default: m.FriendProfilePanel })),
+);
+const MessagesPanel = lazy(() =>
+  import('./components/MessagesPanel').then((m) => ({ default: m.MessagesPanel })),
+);
+const PeersPanel = lazy(() =>
+  import('./components/PeersPanel').then((m) => ({ default: m.PeersPanel })),
+);
+const RecommendTuner = lazy(() =>
+  import('./components/RecommendTuner').then((m) => ({ default: m.RecommendTuner })),
+);
+const RulesPanel = lazy(() =>
+  import('./components/RulesPanel').then((m) => ({ default: m.RulesPanel })),
+);
+const SearchPanel = lazy(() =>
+  import('./components/SearchPanel').then((m) => ({ default: m.SearchPanel })),
+);
+const SettingsPanel = lazy(() =>
+  import('./components/SettingsPanel').then((m) => ({ default: m.SettingsPanel })),
+);
 import type {
   Circle,
   FeedResult,
@@ -180,69 +198,18 @@ export function App() {
     }
   }, [status?.unlocked, refreshData]);
 
-  // 訂閱後端 SSE 即時事件（好友上線、新貼文、私訊與已讀通知）
-  useEffect(() => {
-    if (!status?.unlocked) return;
-    const es = new EventSource('/api/events');
-    es.onmessage = (ev) => {
-      try {
-        const data = JSON.parse(ev.data);
-        if (data.event === 'peer_offline' && data.cleared_ephemeral) {
-          showToast(t('toast.peerOfflineCleared'));
-        } else if (data.event === 'peer_online') {
-          showToast(t('toast.peerOnline'));
-        } else if (data.event === 'friend_request_received') {
-          showToast(
-            t('toast.friendRequestReceived', {
-              name: data.from_name || t('common.newFriendFallback'),
-            }),
-          );
-        } else if (data.event === 'friend_request_accepted') {
-          showToast(
-            t('toast.friendRequestAccepted', {
-              name: data.display_name || t('common.friendFallback'),
-            }),
-          );
-        } else if (data.event === 'direct_message_received') {
-          const rawPreview = typeof data.preview === 'string' ? data.preview : '';
-          const displayPreview =
-            !rawPreview || rawPreview === '[相片／影片訊息]'
-              ? t('messages.mediaPreview')
-              : rawPreview;
-          showToast(
-            t('toast.dmReceived', {
-              name: data.from_name || t('common.friendFallback'),
-              preview: displayPreview,
-            }),
-          );
-          setRefreshNonce((n) => n + 1);
-          refreshUnreadDm().catch(() => {});
-        } else if (data.event === 'direct_message_read' || data.event === 'direct_message_deleted') {
-          setRefreshNonce((n) => n + 1);
-          refreshUnreadDm().catch(() => {});
-        }
-      } catch {
-        // ignore
-      }
-      refreshData().catch(() => {});
-    };
-    return () => {
-      es.close();
-    };
-  }, [status?.unlocked, refreshData, refreshUnreadDm, showToast, t]);
+  const handleBumpNonce = useCallback(() => {
+    setRefreshNonce((n) => n + 1);
+  }, []);
 
-  // 手機切換回 App 或視窗恢復前景時，自動喚醒 P2P 重連並刷新最新動態
-  useEffect(() => {
-    if (!status?.unlocked) return;
-    const handleVisible = () => {
-      if (document.visibilityState === 'visible') {
-        api.reconnectPeers().catch(() => {});
-        refreshData().catch(() => {});
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisible);
-    return () => document.removeEventListener('visibilitychange', handleVisible);
-  }, [status?.unlocked, refreshData]);
+  // 訂閱後端 SSE 即時事件，並於視窗或 App 回到前景時喚醒 P2P 重連
+  useNodeEvents({
+    unlocked: Boolean(status?.unlocked),
+    onRefreshData: refreshData,
+    onRefreshUnreadDm: refreshUnreadDm,
+    onBumpNonce: handleBumpNonce,
+    onToast: showToast,
+  });
 
   const handleManualRefresh = useCallback(async () => {
     if (refreshing) return;
@@ -614,20 +581,28 @@ export function App() {
                 );
               }
               return (
-                <FriendProfilePanel
-                  peerItem={targetPeer}
-                  ownPubkey={status.identity!.pubkey}
-                  refreshNonce={refreshNonce}
-                  onBack={() => setViewingFriendPubkey(null)}
-                  onRefreshParent={refreshData}
-                  onToast={showToast}
-                  onOpenAuthor={handleOpenAuthor}
-                  onOpenChat={(pk) => {
-                    setViewingFriendPubkey(null);
-                    setActiveChatPeer(pk);
-                    setTab('messages');
-                  }}
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                      {t('common.loading')}
+                    </div>
+                  }
+                >
+                  <FriendProfilePanel
+                    peerItem={targetPeer}
+                    ownPubkey={status.identity!.pubkey}
+                    refreshNonce={refreshNonce}
+                    onBack={() => setViewingFriendPubkey(null)}
+                    onRefreshParent={refreshData}
+                    onToast={showToast}
+                    onOpenAuthor={handleOpenAuthor}
+                    onOpenChat={(pk) => {
+                      setViewingFriendPubkey(null);
+                      setActiveChatPeer(pk);
+                      setTab('messages');
+                    }}
+                  />
+                </Suspense>
               );
             })()
           ) : (
@@ -662,13 +637,15 @@ export function App() {
 
               {showMobileRules && (
                 <div className="lg:hidden">
-                  <RulesPanel
-                    rules={rules}
-                    bypassRules={bypassRules}
-                    filteredOutCount={feed.filtered_out_count}
-                    onToggleBypass={() => setBypassRules((v) => !v)}
-                    onChanged={refreshData}
-                  />
+                  <Suspense fallback={null}>
+                    <RulesPanel
+                      rules={rules}
+                      bypassRules={bypassRules}
+                      filteredOutCount={feed.filtered_out_count}
+                      onToggleBypass={() => setBypassRules((v) => !v)}
+                      onChanged={refreshData}
+                    />
+                  </Suspense>
                 </div>
               )}
 
@@ -761,15 +738,17 @@ export function App() {
               </div>
 
               {showTuner && (
-                <RecommendTuner
-                  settings={status.settings}
-                  onSettingsUpdated={(next) => {
-                    setStatus((prev) => (prev ? { ...prev, settings: next } : prev));
-                    refreshData().catch(() => {});
-                  }}
-                  onChanged={() => refreshData().catch(() => {})}
-                  onToast={showToast}
-                />
+                <Suspense fallback={null}>
+                  <RecommendTuner
+                    settings={status.settings}
+                    onSettingsUpdated={(next) => {
+                      setStatus((prev) => (prev ? { ...prev, settings: next } : prev));
+                      refreshData().catch(() => {});
+                    }}
+                    onChanged={() => refreshData().catch(() => {})}
+                    onToast={showToast}
+                  />
+                </Suspense>
               )}
 
               {/* 桌面端常駐發文器 */}
@@ -836,83 +815,123 @@ export function App() {
           )}
 
           {tab === 'messages' && (
-            <MessagesPanel
-              ownPubkey={status.identity.pubkey}
-              initialPeerPubkey={activeChatPeer}
-              refreshNonce={refreshNonce}
-              onUnreadChanged={refreshUnreadDm}
-              onOpenFriendProfile={(pk) => setViewingFriendPubkey(pk)}
-              onToast={showToast}
-            />
+            <Suspense
+              fallback={
+                <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  {t('common.loading')}
+                </div>
+              }
+            >
+              <MessagesPanel
+                ownPubkey={status.identity.pubkey}
+                initialPeerPubkey={activeChatPeer}
+                refreshNonce={refreshNonce}
+                onUnreadChanged={refreshUnreadDm}
+                onOpenFriendProfile={(pk) => setViewingFriendPubkey(pk)}
+                onToast={showToast}
+              />
+            </Suspense>
           )}
 
           {tab === 'search' && (
-            <SearchPanel
-              ownPubkey={status.identity.pubkey}
-              peers={peers}
-              avatarMap={avatarMap}
-              onOpenAuthor={handleOpenAuthor}
-            />
+            <Suspense
+              fallback={
+                <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  {t('common.loading')}
+                </div>
+              }
+            >
+              <SearchPanel
+                ownPubkey={status.identity.pubkey}
+                peers={peers}
+                avatarMap={avatarMap}
+                onOpenAuthor={handleOpenAuthor}
+              />
+            </Suspense>
           )}
 
           {tab === 'peers' && (
-            <PeersPanel
-              circles={circles}
-              peers={peers}
-              refreshNonce={refreshNonce}
-              initialInvite={initialInvite}
-              onConsumeInitialInvite={() => setInitialInvite(null)}
-              onOpenFriend={(pk) => setViewingFriendPubkey(pk)}
-              onOpenChat={(pk) => {
-                setViewingFriendPubkey(null);
-                setActiveChatPeer(pk);
-                setTab('messages');
-              }}
-              onRefresh={refreshData}
-              onToast={showToast}
-            />
+            <Suspense
+              fallback={
+                <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  {t('common.loading')}
+                </div>
+              }
+            >
+              <PeersPanel
+                circles={circles}
+                peers={peers}
+                refreshNonce={refreshNonce}
+                initialInvite={initialInvite}
+                onConsumeInitialInvite={() => setInitialInvite(null)}
+                onOpenFriend={(pk) => setViewingFriendPubkey(pk)}
+                onOpenChat={(pk) => {
+                  setViewingFriendPubkey(null);
+                  setActiveChatPeer(pk);
+                  setTab('messages');
+                }}
+                onRefresh={refreshData}
+                onToast={showToast}
+              />
+            </Suspense>
           )}
 
           {tab === 'about' && (
-            <AboutMePanel
-              identity={status.identity}
-              onProfileUpdated={(id) =>
-                setStatus((prev) => (prev ? { ...prev, identity: id } : prev))
+            <Suspense
+              fallback={
+                <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  {t('common.loading')}
+                </div>
               }
-              onToast={showToast}
-            />
+            >
+              <AboutMePanel
+                identity={status.identity}
+                onProfileUpdated={(id) =>
+                  setStatus((prev) => (prev ? { ...prev, identity: id } : prev))
+                }
+                onToast={showToast}
+              />
+            </Suspense>
           )}
 
           {tab === 'settings' && (
-            <SettingsPanel
-              identity={status.identity}
-              settings={status.settings}
-              recovery={status.recovery}
-              appVersion={status.app_version}
-              darkMode={darkMode}
-              fontScale={fontScale}
-              onToggleDark={() => setDarkMode((d) => !d)}
-              onChangeFontScale={setFontScale}
-              onSettingsUpdated={(next) =>
-                setStatus((prev) => (prev ? { ...prev, settings: next } : prev))
+            <Suspense
+              fallback={
+                <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  {t('common.loading')}
+                </div>
               }
-              onRecoveryUpdated={(recovery) =>
-                setStatus((prev) => (prev ? { ...prev, recovery } : prev))
-              }
-              onProfileUpdated={(id) =>
-                setStatus((prev) => (prev ? { ...prev, identity: id } : prev))
-              }
-              onOpenAboutMe={() => {
-                setViewingFriendPubkey(null);
-                setTab('about');
-              }}
-              onLocked={() => {
-                markManualLogout(true);
-                setViewingFriendPubkey(null);
-                setStatus((prev) => (prev ? { ...prev, unlocked: false } : prev));
-              }}
-              onToast={showToast}
-            />
+            >
+              <SettingsPanel
+                identity={status.identity}
+                settings={status.settings}
+                recovery={status.recovery}
+                appVersion={status.app_version}
+                darkMode={darkMode}
+                fontScale={fontScale}
+                onToggleDark={() => setDarkMode((d) => !d)}
+                onChangeFontScale={setFontScale}
+                onSettingsUpdated={(next) =>
+                  setStatus((prev) => (prev ? { ...prev, settings: next } : prev))
+                }
+                onRecoveryUpdated={(recovery) =>
+                  setStatus((prev) => (prev ? { ...prev, recovery } : prev))
+                }
+                onProfileUpdated={(id) =>
+                  setStatus((prev) => (prev ? { ...prev, identity: id } : prev))
+                }
+                onOpenAboutMe={() => {
+                  setViewingFriendPubkey(null);
+                  setTab('about');
+                }}
+                onLocked={() => {
+                  markManualLogout(true);
+                  setViewingFriendPubkey(null);
+                  setStatus((prev) => (prev ? { ...prev, unlocked: false } : prev));
+                }}
+                onToast={showToast}
+              />
+            </Suspense>
           )}
             </>
           )}
@@ -920,13 +939,15 @@ export function App() {
 
         {/* 右側欄（桌面顯示） */}
         <aside className="hidden lg:block lg:col-span-3 space-y-4">
-          <RulesPanel
-            rules={rules}
-            bypassRules={bypassRules}
-            filteredOutCount={feed.filtered_out_count}
-            onToggleBypass={() => setBypassRules((v) => !v)}
-            onChanged={refreshData}
-          />
+          <Suspense fallback={null}>
+            <RulesPanel
+              rules={rules}
+              bypassRules={bypassRules}
+              filteredOutCount={feed.filtered_out_count}
+              onToggleBypass={() => setBypassRules((v) => !v)}
+              onChanged={refreshData}
+            />
+          </Suspense>
 
           <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2 text-xs text-[var(--text-muted)] leading-relaxed">
             <h3 className="font-bold text-sm text-[var(--text)]">{t('feed.privacyTitle')}</h3>

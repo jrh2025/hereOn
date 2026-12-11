@@ -19,6 +19,7 @@ import {
 } from '../mediaUtils';
 import type { ConversationSummary, DirectMessage } from '../types';
 import { Avatar } from './Avatar';
+import { useConfirm } from './ConfirmDialog';
 import { RichText } from './RichText';
 
 interface Props {
@@ -58,6 +59,7 @@ export const MessagesPanel: React.FC<Props> = ({
   onToast,
 }) => {
   const { t, formatRelativeTime } = useI18n();
+  const confirmDialog = useConfirm();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedPeer, setSelectedPeer] = useState<string | null>(initialPeerPubkey ?? null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
@@ -183,7 +185,13 @@ export const MessagesPanel: React.FC<Props> = ({
     if (deletingMsgId || clearingChat) return;
     const mine = dm.sender_pubkey === ownPubkey;
     const confirmText = mine ? t('messages.confirmDeleteOwn') : t('messages.confirmDeleteLocal');
-    if (!window.confirm(confirmText)) return;
+    const ok = await confirmDialog({
+      title: t('messages.deleteModalTitle'),
+      message: confirmText,
+      confirmLabel: t('common.delete'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     setDeletingMsgId(dm.msg_id);
     try {
       await api.deleteDirectMessage(dm.msg_id);
@@ -201,7 +209,13 @@ export const MessagesPanel: React.FC<Props> = ({
   const handleClearConversation = async () => {
     if (!selectedPeer || clearingChat || deletingMsgId) return;
     const peerName = activeConversation?.peer_alias || t('common.friendFallback');
-    if (!window.confirm(t('messages.confirmClearChat', { name: peerName }))) return;
+    const ok = await confirmDialog({
+      title: t('messages.clearModalTitle'),
+      message: t('messages.confirmClearChat', { name: peerName }),
+      confirmLabel: t('messages.clearChatBtn'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     setClearingChat(true);
     try {
       await api.clearConversation(selectedPeer);

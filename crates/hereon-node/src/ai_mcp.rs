@@ -224,7 +224,10 @@ pub async fn execute_ai_tool(
         return Err(msg);
     }
 
-    let result = dispatch_ai_tool(state, &identity, &sk_bytes, &p2p, &store, &settings, tool, args).await;
+    let result = dispatch_ai_tool(
+        state, &identity, &sk_bytes, &p2p, &store, &settings, tool, args,
+    )
+    .await;
     match &result {
         Ok(val) => {
             let summary = val
@@ -489,7 +492,11 @@ async fn dispatch_ai_tool(
             let comment = store
                 .create_local_comment(&sk, &identity.display_name, post_id, content_text)
                 .map_err(|e| e.to_string())?;
-            state.ephemeral.write().await.insert_comment(comment.clone());
+            state
+                .ephemeral
+                .write()
+                .await
+                .insert_comment(comment.clone());
             p2p.broadcast_comment(&comment).await;
             let _ = state.event_tx.send(NodeEvent::FeedUpdated {
                 reason: "ai_comment".to_string(),
@@ -566,7 +573,9 @@ async fn dispatch_ai_tool(
             let desc = match delivery {
                 FriendRequestDelivery::Delivered => "已送出好友邀請，等待對方確認",
                 FriendRequestDelivery::AutoAccepted => "對方也邀請過你，已立即成為好友！",
-                FriendRequestDelivery::QueuedOffline => "對方目前不在線，已保留邀請並會在對方上線時自動送出",
+                FriendRequestDelivery::QueuedOffline => {
+                    "對方目前不在線，已保留邀請並會在對方上線時自動送出"
+                }
             };
             Ok(json!({
                 "summary": desc,
@@ -580,10 +589,8 @@ async fn dispatch_ai_tool(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| "缺少對方 pubkey".to_string())?;
             let alias = args.get("alias").and_then(|v| v.as_str());
-            let circles: Option<Vec<String>> = args
-                .get("circles")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
+            let circles: Option<Vec<String>> =
+                args.get("circles").and_then(|v| v.as_array()).map(|arr| {
                     arr.iter()
                         .filter_map(|x| x.as_str().map(str::to_string))
                         .collect()
@@ -630,9 +637,7 @@ async fn dispatch_ai_tool(
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .trim();
-                    store
-                        .delete_user_interest(kw)
-                        .map_err(|e| e.to_string())?;
+                    store.delete_user_interest(kw).map_err(|e| e.to_string())?;
                     Ok(json!({
                         "summary": format!("已移除興趣關鍵字「{kw}」"),
                         "keyword": kw
@@ -735,10 +740,7 @@ pub async fn call_ai_tool(
 }
 
 /// `POST /api/ai/mcp`：標準 Model Context Protocol (JSON-RPC 2.0 over HTTP) 端點。
-pub async fn handle_mcp_rpc(
-    State(state): State<AppState>,
-    Json(req): Json<Value>,
-) -> Json<Value> {
+pub async fn handle_mcp_rpc(State(state): State<AppState>, Json(req): Json<Value>) -> Json<Value> {
     let id = req.get("id").cloned().unwrap_or(Value::Null);
     let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or_else(|| json!({}));

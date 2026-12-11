@@ -132,17 +132,34 @@ jobs:
           mkdir -p mobile/android/app/src/main/jniLibs
           cargo ndk -t arm64-v8a --platform 24 -o mobile/android/app/src/main/jniLibs build --release -p hereon-android
 
-      - name: 執行 Gradle assembleDebug 產出 APK
+      - name: 檢查正式簽章憑證並建置 Android APK
         working-directory: mobile/android
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          HEREON_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HEREON_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HEREON_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          mkdir -p ../../release-out
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$HEREON_KEYSTORE_PASSWORD" ] && [ -n "$HEREON_KEY_ALIAS" ] && [ -n "$HEREON_KEY_PASSWORD" ]; then
+            echo "偵測到正式簽章 Secrets，建置 Release APK..."
+            KEYSTORE_FILE="${{ runner.temp }}/hereon-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            export HEREON_KEYSTORE_PATH="$KEYSTORE_FILE"
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../../release-out/Hereon-android-arm64.apk
+          else
+            echo "尚未設定 ANDROID_KEYSTORE_* Secrets，安全回退為 Debug 簽章 APK。"
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../../release-out/Hereon-android-arm64.apk
+          fi
 
-      - name: 整理 Android APK 發佈檔案
+      - name: 清理暫存簽章金鑰庫
+        if: always()
         shell: bash
-        run: |
-          mkdir -p release-out
-          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk release-out/Hereon-android-arm64.apk
+        run: rm -f "${{ runner.temp }}/hereon-release.jks"
 
       - name: 上傳獨立手機 APK
         uses: actions/upload-artifact@v4
