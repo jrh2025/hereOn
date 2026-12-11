@@ -195,7 +195,7 @@ jobs:
           body: |
             ## HereOn ${{ github.ref_name }}｜完全無伺服器去中心化社群平台
 
-            > 裝置在場即同步・離場即不留痕跡・繁中／English／日本語／简体中文四國語言・本機 SQLite 儲存・Ed25519 防竄改簽章・`iroh` 純點對點直連與中繼・白箱本機推薦演算法・私訊單則收回與清空對話・本機 API 防 DNS Rebinding / CSRF 護欄 & `zeroize` 金鑰保護
+            > 裝置在場即同步・離場即不留痕跡・繁中／English／日本語／简体中文四國語言・自訂四語確認彈窗與前端 Code Splitting 輕量化・Android 正式簽章與電池優化引導・本機 SQLite 儲存・Ed25519 防竄改簽章・`iroh` 純點對點直連與中繼・白箱本機推薦演算法・私訊單則收回與清空對話・本機 API 防 DNS Rebinding / CSRF 護欄 & `zeroize` 金鑰保護・模組化架構與 Vitest / CI 護欄
 
             ### 直接下載與安裝方式
 

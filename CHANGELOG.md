@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+---
+
+## [0.3.0] - 2026-12-11
+
 ### 新增（Added）
 - **自訂四語確認彈窗（`ConfirmDialog` / `useConfirm`）**：全面取代所有瀏覽器原生確認對話框，提升電腦與 Android WebView 的操作一致性與多國語言覆蓋率。
 - **Android Release 正式簽章與電池優化引導**：
