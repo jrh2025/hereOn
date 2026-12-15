@@ -126,13 +126,28 @@ jobs:
       - name: 快取 Cargo 依賴
         uses: Swatinem/rust-cache@v2
 
-      - name: 安裝 cargo-ndk 並編譯 libhereon_android.so (arm64-v8a)
+      - name: 安裝 cargo-ndk 並編譯 16 KB 頁對齊之 libhereon_android.so (arm64-v8a)
+        env:
+          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
         run: |
           cargo install cargo-ndk --locked
           mkdir -p mobile/android/app/src/main/jniLibs
           cargo ndk -t arm64-v8a --platform 24 -o mobile/android/app/src/main/jniLibs build --release -p hereon-android
+          python3 - <<'PY'
+          import struct
+          data = open("mobile/android/app/src/main/jniLibs/arm64-v8a/libhereon_android.so", "rb").read()
+          e_phoff = struct.unpack_from("<Q", data, 32)[0]
+          e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+          aligns = []
+          for i in range(e_phnum):
+              off = e_phoff + i * e_phentsize
+              if struct.unpack_from("<I", data, off)[0] == 1:
+                  aligns.append(struct.unpack_from("<Q", data, off + 48)[0])
+          assert aligns and min(aligns) >= 16384, f"ELF alignment {aligns} < 16384"
+          print(f"[OK] libhereon_android.so 16 KB alignment verified: {aligns}")
+          PY
 
-      - name: 檢查正式簽章憑證並建置 Android APK
+      - name: 檢查正式簽章憑證並建置 Android APK (direct) 與 Play AAB (play)
         working-directory: mobile/android
         shell: bash
         env:
@@ -144,16 +159,17 @@ jobs:
           chmod +x gradlew
           mkdir -p ../../release-out
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$HEREON_KEYSTORE_PASSWORD" ] && [ -n "$HEREON_KEY_ALIAS" ] && [ -n "$HEREON_KEY_PASSWORD" ]; then
-            echo "偵測到正式簽章 Secrets，建置 Release APK..."
+            echo "偵測到正式簽章 Secrets，建置 direct Release APK 與 play Release AAB..."
             KEYSTORE_FILE="${{ runner.temp }}/hereon-release.jks"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
             export HEREON_KEYSTORE_PATH="$KEYSTORE_FILE"
-            ./gradlew assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk ../../release-out/Hereon-android-arm64.apk
+            ./gradlew assembleDirectRelease bundlePlayRelease --no-daemon
+            cp app/build/outputs/apk/direct/release/app-direct-release.apk ../../release-out/Hereon-android-arm64.apk
+            cp app/build/outputs/bundle/playRelease/app-play-release.aab ../../release-out/Hereon-play-release.aab
           else
-            echo "尚未設定 ANDROID_KEYSTORE_* Secrets，安全回退為 Debug 簽章 APK。"
-            ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk ../../release-out/Hereon-android-arm64.apk
+            echo "尚未設定 ANDROID_KEYSTORE_* Secrets，安全回退為 direct Debug 簽章 APK。"
+            ./gradlew assembleDirectDebug --no-daemon
+            cp app/build/outputs/apk/direct/debug/app-direct-debug.apk ../../release-out/Hereon-android-arm64.apk
           fi
 
       - name: 清理暫存簽章金鑰庫
@@ -166,6 +182,13 @@ jobs:
         with:
           name: release-android-arm64
           path: release-out/Hereon-android-arm64.apk
+
+      - name: 上傳 Google Play AAB（若有正式簽章）
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-play-aab
+          path: release-out/Hereon-play-release.aab
+          if-no-files-found: ignore
 
   publish-release:
     needs: [ build-desktop, build-android-apk ]

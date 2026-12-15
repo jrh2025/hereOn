@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use hereon_core::{
     DiscoveredPeer, FriendRequestDelivery, HereonError, NodeEvent, PeerConnectionStatus, PeerTicket,
 };
-/// 從貼上的整段文字、LINE 邀請連結（`hereon://add?ticket=...`）或原始票券中自動擷取邀請碼。
+/// 從貼上的整段文字、LINE 邀請連結（`hereon://add?ticket=...`、`https://.../invite.html#ticket=...`）或原始票券中自動擷取邀請碼。
 pub fn extract_invite_token_from_text(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Some(pos) = trimmed.find("hereon1:") {
@@ -17,6 +17,28 @@ pub fn extract_invite_token_from_text(raw: &str) -> String {
             .collect();
         if token.len() > 8 {
             return token;
+        }
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(pos) = lower.find("hereon1%3a") {
+        let rest = &trimmed[pos..];
+        let encoded_token: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '%' || *c == '-' || *c == '_')
+            .collect();
+        let decoded = encoded_token
+            .replace("%3A", ":")
+            .replace("%3a", ":")
+            .replace("%2D", "-")
+            .replace("%2d", "-")
+            .replace("%5F", "_")
+            .replace("%5f", "_")
+            .replace("%3D", "=")
+            .replace("%3d", "=")
+            .trim_end_matches('=')
+            .to_string();
+        if decoded.starts_with("hereon1:") && decoded.len() > 8 {
+            return decoded;
         }
     }
     trimmed.to_string()
@@ -257,4 +279,39 @@ pub(super) async fn get_my_ticket(
         direct_addrs: ticket.direct_addrs,
         qr_svg,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_invite_token_from_text;
+
+    #[test]
+    fn extracts_raw_invite_token() {
+        let token = "hereon1:abcDEF_123-456";
+        assert_eq!(extract_invite_token_from_text(token), token);
+    }
+
+    #[test]
+    fn extracts_invite_token_from_shared_message_text() {
+        let msg = "來加入 HereOn（在場）和我成為好友吧！\n邀請碼：hereon1:xyz_987-654 歡迎加入";
+        assert_eq!(extract_invite_token_from_text(msg), "hereon1:xyz_987-654");
+    }
+
+    #[test]
+    fn extracts_url_encoded_invite_from_deep_link() {
+        let url = "hereon://add?ticket=hereon1%3AeyJ2ZXJzaW9uIjoxfQ%3D%3D&name=Alice";
+        assert_eq!(
+            extract_invite_token_from_text(url),
+            "hereon1:eyJ2ZXJzaW9uIjoxfQ"
+        );
+    }
+
+    #[test]
+    fn extracts_url_encoded_invite_from_web_landing_hash() {
+        let url = "https://jrh2025.github.io/hereOn/invite.html#ticket=hereon1%3aSampleToken_01-AB&name=Bob";
+        assert_eq!(
+            extract_invite_token_from_text(url),
+            "hereon1:SampleToken_01-AB"
+        );
+    }
 }

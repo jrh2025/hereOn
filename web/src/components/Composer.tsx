@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Globe, Hash, ImagePlus, Link2, Lock, Send, Video, X } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
@@ -13,13 +13,27 @@ import { extractUrlsFromText } from './RichText';
 interface Props {
   onPublished: () => void;
   compact?: boolean;
+  initialText?: string;
+  onConsumeInitialText?: () => void;
 }
 
 const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v|3gp|mkv|avi)$/i;
 
-export const Composer: React.FC<Props> = ({ onPublished, compact = false }) => {
+export const Composer: React.FC<Props> = ({
+  onPublished,
+  compact = false,
+  initialText,
+  onConsumeInitialText,
+}) => {
   const { t } = useI18n();
-  const [content, setContent] = useState('');
+  const [content, setContent] = useState(initialText ?? '');
+
+  useEffect(() => {
+    if (initialText && initialText.trim()) {
+      setContent(initialText);
+      onConsumeInitialText?.();
+    }
+  }, [initialText, onConsumeInitialText]);
   const [visibility, setVisibility] = useState<'friends' | 'public'>('friends');
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<{ url: string; isVideo: boolean; name: string }[]>([]);

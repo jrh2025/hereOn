@@ -22,10 +22,20 @@ import { initAiBridge } from './aiBridge';
 import { useI18n } from './i18n';
 import { Avatar } from './components/Avatar';
 import { Composer } from './components/Composer';
+import { OnboardingHub } from './components/OnboardingHub';
 import { PostCard } from './components/PostCard';
+import { SandboxDemoFeed } from './components/SandboxDemoFeed';
 import { UnlockScreen } from './components/UnlockScreen';
 import { useNodeEvents } from './hooks/useNodeEvents';
 import { markManualLogout } from './mobileBridge';
+import {
+  getSandboxPreference,
+  isOnboardingDismissed,
+  setOnboardingDismissed,
+  setSandboxPreference,
+  shouldShowSandbox,
+  type SandboxPreference,
+} from './onboarding';
 
 const AboutMePanel = lazy(() =>
   import('./components/AboutMePanel').then((m) => ({ default: m.AboutMePanel })),
@@ -79,6 +89,13 @@ export function App() {
   const [bypassRules, setBypassRules] = useState(false);
   const [showMobileRules, setShowMobileRules] = useState(false);
   const [mobileComposeOpen, setMobileComposeOpen] = useState(false);
+  const [composeInitialText, setComposeInitialText] = useState('');
+  const [onboardingDismissed, setOnboardingDismissedState] = useState(() => isOnboardingDismissed());
+  const [sandboxPref, setSandboxPrefState] = useState<SandboxPreference>(() =>
+    getSandboxPreference(),
+  );
+  const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
+  const desktopComposerRef = useRef<HTMLDivElement | null>(null);
   const [initialInvite, setInitialInvite] = useState<{ ticket: string; name?: string } | null>(null);
 
   const [feed, setFeed] = useState<FeedResult>({
@@ -138,7 +155,7 @@ export function App() {
 
   const refreshData = useCallback(async () => {
     if (!status?.unlocked) return;
-    const [feedRes, circlesRes, peersRes, rulesRes, convsRes] = await Promise.all([
+    const [feedRes, circlesRes, peersRes, rulesRes, convsRes, recProfile] = await Promise.all([
       api.getFeed({
         circle: selectedCircle,
         include_self: true,
@@ -150,12 +167,16 @@ export function App() {
       api.listPeers(),
       api.listFilters(),
       api.listConversations().catch(() => []),
+      api.getRecommendProfile().catch(() => null),
     ]);
     setFeed(feedRes);
     setCircles(circlesRes);
     setPeers(peersRes);
     setRules(rulesRes);
     setUnreadDmCount(convsRes.reduce((sum, item) => sum + item.unread_count, 0));
+    if (recProfile) {
+      setSelectedInterests(recProfile.interests.map((i) => i.keyword));
+    }
   }, [status?.unlocked, selectedCircle, bypassRules, feedMode]);
 
   useEffect(() => {
@@ -301,6 +322,48 @@ export function App() {
   const incomingCount = peers.filter((p) => p.peer.relationship === 'incoming_pending').length;
   const onlinePeers = acceptedPeers.filter((p) => p.status.online);
   const circleTabs = ['全部', '__self__', ...circles.map((c) => c.name)];
+  const hasOwnPost = feed.items.some((item) => item.post.author_pubkey === status.identity?.pubkey);
+  const hasProfileUpdated = Boolean(
+    status.identity.bio?.trim() ||
+      status.identity.profile?.bio?.value?.trim() ||
+      status.identity.profile?.interests?.value?.trim() ||
+      status.identity.profile?.avatar_media_id,
+  );
+  const showOnboardingHub = acceptedPeers.length === 0 && !onboardingDismissed;
+  const showSandboxDemo = shouldShowSandbox(sandboxPref, acceptedPeers.length, feed.items.length);
+
+  const handleUseOnboardingTemplate = (templateText: string) => {
+    setComposeInitialText(templateText);
+    if (window.innerWidth < 640) {
+      setMobileComposeOpen(true);
+    } else {
+      desktopComposerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const handleDismissOnboarding = () => {
+    setOnboardingDismissed(true);
+    setOnboardingDismissedState(true);
+    if (sandboxPref === 'auto') {
+      setSandboxPreference('off');
+      setSandboxPrefState('off');
+    }
+  };
+
+  const handleToggleSandbox = () => {
+    const nextPref: SandboxPreference = showSandboxDemo ? 'off' : 'on';
+    setSandboxPreference(nextPref);
+    setSandboxPrefState(nextPref);
+  };
+
+  const handleReopenOnboarding = () => {
+    setOnboardingDismissed(false);
+    setOnboardingDismissedState(false);
+    setSandboxPreference('on');
+    setSandboxPrefState('on');
+    setViewingFriendPubkey(null);
+    setTab('feed');
+  };
 
   const circleLabel = (name: string) => translateCircle(name);
 
@@ -752,9 +815,39 @@ export function App() {
               )}
 
               {/* 桌面端常駐發文器 */}
-              <div className="hidden sm:block">
-                <Composer onPublished={refreshData} />
+              <div ref={desktopComposerRef} className="hidden sm:block">
+                <Composer
+                  initialText={composeInitialText}
+                  onConsumeInitialText={() => setComposeInitialText('')}
+                  onPublished={refreshData}
+                />
               </div>
+
+              {/* 首次使用無好友時的動態牆新手啟動台 */}
+              {showOnboardingHub && (
+                <OnboardingHub
+                  hasOwnPost={hasOwnPost}
+                  hasProfileUpdated={hasProfileUpdated}
+                  acceptedPeerCount={acceptedPeers.length}
+                  selectedInterests={selectedInterests}
+                  sandboxVisible={showSandboxDemo}
+                  onUseTemplate={handleUseOnboardingTemplate}
+                  onInterestAdded={(kw) => {
+                    setSelectedInterests((prev) => (prev.includes(kw) ? prev : [kw, ...prev]));
+                  }}
+                  onOpenAbout={() => {
+                    setViewingFriendPubkey(null);
+                    setTab('about');
+                  }}
+                  onOpenPeers={() => {
+                    setViewingFriendPubkey(null);
+                    setTab('peers');
+                  }}
+                  onToggleSandbox={handleToggleSandbox}
+                  onDismiss={handleDismissOnboarding}
+                  onToast={showToast}
+                />
+              )}
 
               {/* 過濾提示 */}
               {feed.filtered_out_count > 0 && !bypassRules && (
@@ -772,30 +865,42 @@ export function App() {
 
               {/* 貼文動態 */}
               {feed.items.length === 0 ? (
-                <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center space-y-3">
-                  <p className="font-semibold text-sm">{t('feed.emptyTitle')}</p>
-                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                    {t('feed.emptyDesc')}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setMobileComposeOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
-                    >
-                      <PenSquare className="w-3.5 h-3.5" />
-                      {t('feed.writeFirst')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab('peers')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer"
-                    >
-                      <Users className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      {t('feed.findFriends')}
-                    </button>
+                showSandboxDemo ? null : (
+                  <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center space-y-3">
+                    <p className="font-semibold text-sm">{t('feed.emptyTitle')}</p>
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      {t('feed.emptyDesc')}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setMobileComposeOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+                      >
+                        <PenSquare className="w-3.5 h-3.5" />
+                        {t('feed.writeFirst')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('peers')}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer"
+                      >
+                        <Users className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        {t('feed.findFriends')}
+                      </button>
+                      {acceptedPeers.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={handleReopenOnboarding}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-semibold hover:bg-[var(--surface-muted)] cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          {t('onboarding.showSandboxBtn')}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )
               ) : (
                 <div className="space-y-4">
                   {feed.items.map((item) => (
@@ -810,6 +915,22 @@ export function App() {
                     />
                   ))}
                 </div>
+              )}
+
+              {/* 純前端互動體驗沙盒（僅未加好友或手動開啟時顯示） */}
+              {showSandboxDemo && (
+                <SandboxDemoFeed
+                  feedMode={feedMode}
+                  selectedInterests={selectedInterests}
+                  onCloseSandbox={() => {
+                    setSandboxPreference('off');
+                    setSandboxPrefState('off');
+                  }}
+                  onOpenPeers={() => {
+                    setViewingFriendPubkey(null);
+                    setTab('peers');
+                  }}
+                />
               )}
             </>
           )}
@@ -924,6 +1045,7 @@ export function App() {
                   setViewingFriendPubkey(null);
                   setTab('about');
                 }}
+                onReopenOnboarding={handleReopenOnboarding}
                 onLocked={() => {
                   markManualLogout(true);
                   setViewingFriendPubkey(null);
@@ -1066,6 +1188,8 @@ export function App() {
             </div>
             <Composer
               compact
+              initialText={composeInitialText}
+              onConsumeInitialText={() => setComposeInitialText('')}
               onPublished={() => {
                 setMobileComposeOpen(false);
                 setTab('feed');

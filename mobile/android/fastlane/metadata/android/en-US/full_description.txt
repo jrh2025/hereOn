@@ -1,0 +1,21 @@
+HereOn is a 100% zero-server, local-first decentralized peer-to-peer social app.
+"Sync while present, vanish when offline" — no central cloud servers, no phone number registration, no ad trackers, and full control over your social graph and feed.
+
+KEY FEATURES
+• True Zero-Server & Local-First Storage
+Your phone runs a standalone P2P node. Posts, photos, videos, and direct messages stay in your encrypted local SQLite database and sync directly with accepted friends over Ed25519-authenticated QUIC (iroh).
+
+• On-Device Whitebox Recommender & Chronological Feed
+Switch anytime between Chronological Latest and an on-device Whitebox Recommender. Every recommended post displays transparent reasons, and the built-in Tuner lets you edit interest keywords, adjust 4 ranking weights, or clear learning history with one tap.
+
+• Ephemeral Online-Only or Optional Reading Cache
+Choose Strict Ephemeral Mode (friend posts live only in RAM and clear automatically when they go offline) or enable local reading cache with full-text search. Signed deletion tombstones automatically erase deleted posts and messages across peers.
+
+• Cryptographic Identity & Offline Recovery
+Start instantly without email or phone numbers. Your private key is encrypted with Argon2id + XChaCha20-Poly1305 and backed by a 24-code emergency recovery key, security question, and Android biometric quick unlock.
+
+• Instant First-Run Experience
+Built-in Onboarding Hub and an interactive local demo sandbox let you experience Strict Ephemeral offline erasure and Whitebox tuning immediately—even before inviting your first friend via clickable link or local Wi-Fi discovery.
+
+• 4 Languages & Cross-Platform P2P
+Instant UI switching between English, Traditional Chinese, Japanese, and Simplified Chinese, with full P2P compatibility with Windows, macOS, and Linux desktop nodes.

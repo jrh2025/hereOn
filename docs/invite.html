@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HereOn（在場）好友邀請卡｜Friend Invite</title>
+  <style>
+    :root {
+      --bg: #faf8f4;
+      --surface: #fffdf9;
+      --surface-muted: #f3ede4;
+      --border: #e7ddd0;
+      --text: #1e1c1a;
+      --muted: #6e655e;
+      --accent: #d96b27;
+      --accent-hover: #be5819;
+      --verified: #1e8e68;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #171513;
+        --surface: #211e1b;
+        --surface-muted: #2c2723;
+        --border: #3a332d;
+        --text: #f3efe9;
+        --muted: #b0a69c;
+        --accent: #e58344;
+        --accent-hover: #f0955a;
+        --verified: #34b88b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 500px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 28px 24px;
+      box-shadow: 0 12px 32px rgba(30, 28, 26, 0.06);
+    }
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-name { font-weight: 800; font-size: 1.05rem; }
+    .brand-sub { font-size: 0.78rem; color: var(--muted); }
+    select {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(30, 142, 104, 0.12);
+      color: var(--verified);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin: 0 0 8px;
+      line-height: 1.35;
+    }
+    .desc {
+      font-size: 0.9rem;
+      color: var(--muted);
+      line-height: 1.65;
+      margin: 0 0 18px;
+    }
+    .ticket-box {
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      word-break: break-all;
+      max-height: 88px;
+      overflow-y: auto;
+      margin-bottom: 16px;
+      color: var(--text);
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      border: none;
+      border-radius: 14px;
+      padding: 13px 16px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, background 0.15s;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--surface-muted);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-outline {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+    .toast {
+      margin-top: 10px;
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--verified);
+      font-weight: 600;
+      min-height: 20px;
+    }
+    .privacy-note {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 0.76rem;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="brand">
+        <div class="logo">H</div>
+        <div>
+          <div class="brand-name">HereOn</div>
+          <div class="brand-sub" id="t-tagline">零伺服器・P2P 私人社群</div>
+        </div>
+      </div>
+      <select id="lang-select" aria-label="Language" onchange="switchLang(this.value)">
+        <option value="zh-TW">繁體中文</option>
+        <option value="en">English</option>
+        <option value="ja">日本語</option>
+        <option value="zh-CN">简体中文</option>
+      </select>
+    </div>
+
+    <div id="has-ticket">
+      <div class="badge" id="t-badge">端對端加密邀請・純本機解析</div>
+      <h1 id="t-title">你收到一份 HereOn 好友邀請</h1>
+      <p class="desc" id="t-desc">點擊下方按鈕即可直接開啟手機上的 HereOn App 加為好友；若尚未安裝，也可先下載 App 或複製邀請碼。</p>
+      <div class="ticket-box" id="ticket-preview"></div>
+      <div class="actions">
+        <a class="btn btn-primary" id="open-app-btn" href="#">開啟 HereOn App 加入好友</a>
+        <button type="button" class="btn btn-secondary" id="copy-btn" onclick="copyTicket()">複製邀請碼（到 App「好友」頁貼上）</button>
+        <a class="btn btn-outline" id="download-btn" href="https://github.com/jrh2025/hereOn/releases/latest" target="_blank" rel="noopener">還沒安裝？下載 HereOn（Android / 電腦版）</a>
+      </div>
+      <div class="toast" id="copy-toast"></div>
+    </div>
+
+    <div id="no-ticket" class="hidden">
+      <h1 id="t-empty-title">歡迎來到 HereOn（在場）</h1>
+      <p class="desc" id="t-empty-desc">這個網址是用於開啟朋友傳送給你的專屬邀請連結。請請朋友從 App「好友 → 一鍵分享給好友」傳送完整連結給你，或直接前往下載 HereOn 建立你的私人節點。</p>
+      <div class="actions">
+        <a class="btn btn-primary" id="t-empty-download" href="https://github.com/jrh2025/hereOn/releases/latest" target="_blank" rel="noopener">下載 HereOn 最新版本</a>
+        <a class="btn btn-outline" id="t-empty-repo" href="https://github.com/jrh2025/hereOn" target="_blank" rel="noopener">前往 GitHub 開源專案</a>
+      </div>
+    </div>
+
+    <p class="privacy-note" id="t-privacy">
+      隱私設計：你的好友邀請碼位於網址 <code>#</code> 之後，只會在你的瀏覽器本機解碼，不會傳送到任何網頁伺服器。
+    </p>
+  </div>
+
+  <script>
+    const DICT = {
+      'zh-TW': {
+        tagline: '零伺服器・P2P 私人社群',
+        badge: '端對端加密邀請・純本機解析',
+        titleNamed: '{name} 邀請你加入 HereOn 好友',
+        titleDefault: '你收到一份 HereOn 好友邀請',
+        desc: '點擊下方按鈕即可直接開啟手機上的 HereOn App 加為好友；若尚未安裝，也可先下載 App 或複製邀請碼。',
+        openApp: '開啟 HereOn App 加入好友',
+        copy: '複製邀請碼（到 App「好友」頁貼上）',
+        copied: '已複製邀請碼！開啟 HereOn App 的「好友」頁面即可貼上送出。',
+        download: '還沒安裝？下載 HereOn（Android / 電腦版）',
+        emptyTitle: '歡迎來到 HereOn（在場）',
+        emptyDesc: '這個網址用於開啟朋友傳來的專屬邀請連結。請請朋友從 App「好友 → 一鍵分享給好友」傳送完整連結給你，或直接下載 HereOn 建立你的私人節點。',
+        emptyDownload: '下載 HereOn 最新版本',
+        emptyRepo: '前往 GitHub 開源專案',
+        privacy: '隱私設計：好友邀請碼位於網址 # 之後，僅在你的瀏覽器本機解碼，不會傳送到任何網頁伺服器。',
+      },
+      'en': {
+        tagline: 'Zero-Server · Private P2P Social',
+        badge: 'E2E Encrypted Invite · Decoded Locally',
+        titleNamed: '{name} invited you to connect on HereOn',
+        titleDefault: 'You received a HereOn friend invite',
+        desc: 'Tap below to open the HereOn app directly and add your friend. If not installed yet, download HereOn or copy the invite code.',
+        openApp: 'Open in HereOn App',
+        copy: 'Copy Invite Code (paste in Friends tab)',
+        copied: 'Invite code copied! Paste it in the Friends tab of HereOn.',
+        download: 'Not installed yet? Download HereOn (Android / Desktop)',
+        emptyTitle: 'Welcome to HereOn',
+        emptyDesc: 'This page opens friend invite links generated by HereOn. Ask your friend to tap Share Invite Card in the Friends tab, or download HereOn below.',
+        emptyDownload: 'Download Latest HereOn',
+        emptyRepo: 'View Open Source Project on GitHub',
+        privacy: 'Privacy by design: the invite token after # is decoded strictly inside your browser and is never sent to any web server.',
+      },
+      'ja': {
+        tagline: 'サーバーレス・P2P プライベート SNS',
+        badge: 'エンドツーエンド暗号化招待・端末内解析',
+        titleNamed: '{name} さんから HereOn のフレンド招待が届いています',
+        titleDefault: 'HereOn のフレンド招待が届いています',
+        desc: '下のボタンから HereOn アプリを開いてフレンド追加できます。未インストールの場合はアプリをダウンロードするか招待コードをコピーしてください。',
+        openApp: 'HereOn アプリで開く',
+        copy: '招待コードをコピー（フレンド画面で貼り付け）',
+        copied: '招待コードをコピーしました。HereOn の「フレンド」タブに貼り付けてください。',
+        download: '未インストールですか？HereOn をダウンロード',
+        emptyTitle: 'HereOn（在場）へようこそ',
+        emptyDesc: 'このページは HereOn の招待リンクを開くための案内ページです。フレンドに招待カードの共有を依頼するか、下からアプリを入手してください。',
+        emptyDownload: 'HereOn 最新版をダウンロード',
+        emptyRepo: 'GitHub プロジェクトを見る',
+        privacy: 'プライバシー保護：URL の # 以降の招待コードはブラウザ内でのみ処理され、サーバーへ送信されません。',
+      },
+      'zh-CN': {
+        tagline: '无服务器・P2P 私密社交',
+        badge: '端到端加密邀请・纯本地解析',
+        titleNamed: '{name} 邀请你成为 HereOn 好友',
+        titleDefault: '你收到一份 HereOn 好友邀请',
+        desc: '点击下方按钮即可直接打开手机上的 HereOn App 添加好友；若尚未安装，也可先下载 App 或复制邀请码。',
+        openApp: '打开 HereOn App 添加好友',
+        copy: '复制邀请码（到 App「好友」页粘贴）',
+        copied: '已复制邀请码！打开 HereOn App 的“好友”页面即可粘贴发送。',
+        download: '还没安装？下载 HereOn（Android / 电脑版）',
+        emptyTitle: '欢迎来到 HereOn（在场）',
+        emptyDesc: '此页面用于打开朋友发来的专属邀请链接。请让朋友在 App“好友 → 一键分享给好友”中发送完整链接给你，或先下载 HereOn 创建你的私人节点。',
+        emptyDownload: '下载 HereOn 最新版本',
+        emptyRepo: '前往 GitHub 开源项目',
+        privacy: '隐私设计：好友邀请码位于网址 # 之后，仅在你的浏览器本地解码，不会发送到任何网页服务器。',
+      },
+    };
+
+    function parseInviteParams() {
+      const hashStr = window.location.hash ? window.location.hash.slice(1) : '';
+      const hashParams = new URLSearchParams(hashStr);
+      const searchParams = new URLSearchParams(window.location.search);
+      const ticket = (hashParams.get('ticket') || searchParams.get('ticket') || '').trim();
+      const name = (hashParams.get('name') || searchParams.get('name') || '').trim();
+      return { ticket, name };
+    }
+
+    function detectLang() {
+      const l = (navigator.language || '').toLowerCase();
+      if (l.startsWith('ja')) return 'ja';
+      if (l === 'zh-cn' || l === 'zh-sg' || l.includes('hans')) return 'zh-CN';
+      if (l.startsWith('zh')) return 'zh-TW';
+      return 'en';
+    }
+
+    const parsed = parseInviteParams();
+    let currentLang = detectLang();
+    document.getElementById('lang-select').value = currentLang;
+
+    function render() {
+      const d = DICT[currentLang] || DICT['zh-TW'];
+      document.getElementById('t-tagline').textContent = d.tagline;
+      document.getElementById('t-badge').textContent = d.badge;
+      document.getElementById('t-desc').textContent = d.desc;
+      document.getElementById('open-app-btn').textContent = d.openApp;
+      document.getElementById('copy-btn').textContent = d.copy;
+      document.getElementById('download-btn').textContent = d.download;
+      document.getElementById('t-empty-title').textContent = d.emptyTitle;
+      document.getElementById('t-empty-desc').textContent = d.emptyDesc;
+      document.getElementById('t-empty-download').textContent = d.emptyDownload;
+      document.getElementById('t-empty-repo').textContent = d.emptyRepo;
+      document.getElementById('t-privacy').textContent = d.privacy;
+
+      if (parsed.ticket) {
+        document.getElementById('has-ticket').classList.remove('hidden');
+        document.getElementById('no-ticket').classList.add('hidden');
+        document.getElementById('t-title').textContent = parsed.name
+          ? d.titleNamed.replace('{name}', parsed.name)
+          : d.titleDefault;
+        document.getElementById('ticket-preview').textContent = parsed.ticket;
+        const deepLink = 'hereon://add?ticket=' + encodeURIComponent(parsed.ticket) +
+          (parsed.name ? '&name=' + encodeURIComponent(parsed.name) : '');
+        document.getElementById('open-app-btn').href = deepLink;
+      } else {
+        document.getElementById('has-ticket').classList.add('hidden');
+        document.getElementById('no-ticket').classList.remove('hidden');
+      }
+    }
+
+    function switchLang(lang) {
+      currentLang = lang;
+      render();
+    }
+
+    async function copyTicket() {
+      if (!parsed.ticket) return;
+      const d = DICT[currentLang] || DICT['zh-TW'];
+      try {
+        await navigator.clipboard.writeText(parsed.ticket);
+        document.getElementById('copy-toast').textContent = d.copied;
+      } catch (e) {
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById('ticket-preview'));
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>

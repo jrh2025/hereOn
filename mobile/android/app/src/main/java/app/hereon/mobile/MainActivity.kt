@@ -162,6 +162,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         pendingRoutePath = extractRouteFromIntent(intent)
+        // Android 15/16 Edge-to-Edge 下確保暖米色畫面的系統狀態列／導覽列圖示維持深色高對比
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         buildLayout()
         requestStartupPermissions()
         startNodeService()
@@ -224,6 +229,22 @@ class MainActivity : AppCompatActivity() {
             return extra
         }
         val uri = intent?.data ?: return "/"
+        if (uri.scheme == "https" && uri.host == "jrh2025.github.io" && uri.path?.startsWith("/hereOn/invite.html") == true) {
+            val fragmentUri = uri.encodedFragment?.takeIf { it.isNotBlank() }?.let {
+                Uri.parse("https://local/?$it")
+            }
+            val ticket = uri.getQueryParameter("ticket")
+                ?: fragmentUri?.getQueryParameter("ticket")
+                ?: ""
+            val name = uri.getQueryParameter("name")
+                ?: fragmentUri?.getQueryParameter("name")
+                ?: ""
+            return if (ticket.isNotBlank()) {
+                "/?add_ticket=${Uri.encode(ticket)}&add_name=${Uri.encode(name)}"
+            } else {
+                "/?tab=peers"
+            }
+        }
         if (uri.scheme != "hereon") return "/"
         return when (uri.host) {
             "add" -> {
@@ -644,26 +665,29 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun requestIgnoreBatteryOptimization(): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-            return try {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
+            // Google Play 渠道禁用受限的 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS，改開系統電池設定清單
+            if (!BuildConfig.IS_PLAY_STORE) {
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                    return true
+                } catch (_: Throwable) {
                 }
-                startActivity(intent)
+            }
+            return try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 true
             } catch (_: Throwable) {
                 try {
-                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(details)
                     true
                 } catch (_: Throwable) {
-                    try {
-                        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:$packageName")
-                        }
-                        startActivity(details)
-                        true
-                    } catch (_: Throwable) {
-                        false
-                    }
+                    false
                 }
             }
         }

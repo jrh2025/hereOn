@@ -1,0 +1,145 @@
+name: 發佈 HereOn 至 Google Play (AAB)
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: "目標發布軌道 (internal / alpha / beta / production)"
+        required: true
+        default: "internal"
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      release_status:
+        description: "發布狀態 (draft 建議先於 Console 確認 / completed 直接送審)"
+        required: true
+        default: "draft"
+        type: choice
+        options:
+          - draft
+          - completed
+
+jobs:
+  publish-google-play:
+    name: 建置 16 KB Play AAB 並上傳至 Google Play Console
+    runs-on: ubuntu-latest
+    steps:
+      - name: 簽出程式碼
+        uses: actions/checkout@v4
+
+      - name: 驗證必要 Secrets 是否齊全
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=0
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD GOOGLE_PLAY_SERVICE_ACCOUNT_JSON; do
+            if [ -z "${!var}" ]; then
+              echo "::error::缺少必要 Secret: $var"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "請依 docs/GOOGLE_PLAY_RELEASE.md 完成金鑰與 Play Service Account 設定。"
+            exit 1
+          fi
+
+      - name: 安裝 Node.js 22 並建置 PWA 前端
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 執行前端建置與上架檢核
+        shell: bash
+        run: |
+          cd web
+          npm ci
+          npm run build
+          cd ..
+          node scripts/check-i18n.mjs
+          node scripts/verify-play-readiness.mjs
+
+      - name: 安裝 Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 準備 Android SDK 36 與 NDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: 設定 Rust Android 工具鏈並編譯 16 KB 對齊原生庫
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: 快取 Cargo 依賴
+        uses: Swatinem/rust-cache@v2
+
+      - name: 編譯 libhereon_android.so (arm64-v8a, 16 KB page-size)
+        env:
+          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
+        run: |
+          cargo install cargo-ndk --locked
+          mkdir -p mobile/android/app/src/main/jniLibs
+          cargo ndk -t arm64-v8a --platform 24 -o mobile/android/app/src/main/jniLibs build --release -p hereon-android
+
+      - name: 打包正式簽章 Play Release AAB
+        working-directory: mobile/android
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          HEREON_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HEREON_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HEREON_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          KEYSTORE_FILE="${{ runner.temp }}/hereon-upload.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          export HEREON_KEYSTORE_PATH="$KEYSTORE_FILE"
+          ./gradlew bundlePlayRelease --no-daemon
+
+      - name: 備份 Play Service Account JSON 至暫存檔
+        shell: bash
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          printf '%s' "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" > "${{ runner.temp }}/play-sa.json"
+
+      - name: 上傳 AAB 與四語發行說明至 Google Play Console
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ runner.temp }}/play-sa.json
+          packageName: app.hereon.mobile
+          releaseFiles: mobile/android/app/build/outputs/bundle/playRelease/app-play-release.aab
+          mappingFile: mobile/android/app/build/outputs/mapping/playRelease/mapping.txt
+          track: ${{ inputs.track }}
+          status: ${{ inputs.release_status }}
+          whatsNewDirectory: mobile/android/fastlane/metadata/android
+          inAppUpdatePriority: 2
+
+      - name: 上傳 AAB 備份產物
+        uses: actions/upload-artifact@v4
+        with:
+          name: google-play-aab-${{ inputs.track }}
+          path: mobile/android/app/build/outputs/bundle/playRelease/app-play-release.aab
+
+      - name: 清理敏感暫存檔案
+        if: always()
+        shell: bash
+        run: rm -f "${{ runner.temp }}/hereon-upload.jks" "${{ runner.temp }}/play-sa.json"

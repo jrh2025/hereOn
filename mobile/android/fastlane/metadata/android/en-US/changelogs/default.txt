@@ -1,0 +1,4 @@
+• Added Google Play dual-flavor build (play/direct) targeting Android 16 (API 36)
+• Enabled 16 KB page-size alignment for native libraries and R8 optimization
+• Added First-Run Onboarding Hub and interactive local sandbox feed (simulate peer offline erasure)
+• Upgraded clickable web invite links and polished 4-language experience

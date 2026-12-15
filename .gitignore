@@ -28,3 +28,12 @@ Thumbs.db
 /mobile/android/app/build/
 /mobile/android/app/src/main/jniLibs/
 /dist/
+
+# Google Play 上傳金鑰庫與憑證（嚴禁進入版控）
+*.jks
+*.keystore
+*.p12
+upload_certificate.pem
+/mobile/android/keystore/
+/mobile/android/keystore.properties
+*play-service-account*.json

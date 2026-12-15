@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- 排除含本機加密私鑰與憑證的資料庫與偏好設定，避免雲端備份或裝置轉移外洩 -->
+    <cloud-backup>
+        <exclude domain="file" path="hereon_data" />
+        <exclude domain="sharedpref" path="hereon_secure_auth.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="hereon_data" />
+        <exclude domain="sharedpref" path="hereon_secure_auth.xml" />
+    </device-transfer>
+</data-extraction-rules>

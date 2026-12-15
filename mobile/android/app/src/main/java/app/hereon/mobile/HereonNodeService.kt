@@ -269,6 +269,18 @@ class HereonNodeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** Android 15+ 規範：當 dataSync 前景服務達系統執行時間上限時優雅停止，避免拋出 RemoteServiceException。 */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        watcherRunning.set(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelf(startId)
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java) ?: return

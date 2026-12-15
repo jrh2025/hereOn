@@ -25,6 +25,7 @@ import {
 import { api, shortPubkey } from '../api';
 import { useI18n } from '../i18n';
 import { shareFriendCard } from '../mobileBridge';
+import { buildShareInviteUrl } from '../onboarding';
 import type {
   Circle,
   DiscoveredPeer,
@@ -140,7 +141,7 @@ export const PeersPanel: React.FC<Props> = ({
 
   const handleShareTicket = async () => {
     if (!myTicket) return;
-    const inviteLink = `hereon://add?ticket=${encodeURIComponent(myTicket.ticket)}&name=${encodeURIComponent(myTicket.display_name)}`;
+    const inviteLink = buildShareInviteUrl(myTicket.ticket, myTicket.display_name);
     const msg = t('peers.shareBody', { link: inviteLink, ticket: myTicket.ticket });
     const result = await shareFriendCard(t('peers.shareTitle'), msg);
     if (result === 'copied') {
@@ -645,9 +646,15 @@ export const PeersPanel: React.FC<Props> = ({
           {t('peers.friendsListTitle', { count: acceptedPeers.length })}
         </h2>
         {acceptedPeers.length === 0 ? (
-          <p className="text-sm text-[var(--text-muted)] py-4 text-center">
-            {t('peers.friendsEmpty')}
-          </p>
+          <div className="space-y-3 py-2">
+            <p className="text-sm text-[var(--text-muted)] py-2 text-center">
+              {t('peers.friendsEmpty')}
+            </p>
+            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs text-[var(--text-muted)] space-y-1">
+              <p className="font-semibold text-[var(--text)]">{t('peers.soloTestTitle')}</p>
+              <p className="leading-relaxed">{t('peers.soloTestDesc')}</p>
+            </div>
+          </div>
         ) : (
           <div className="space-y-3">
             {acceptedPeers.map((item) => {

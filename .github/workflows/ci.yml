@@ -36,6 +36,9 @@ jobs:
       - name: 檢查四國語言字典、Android 字串、隱藏檔案按鈕與禁用原生彈窗
         run: node scripts/check-i18n.mjs
 
+      - name: 檢查 Google Play 上架配置、四語商店文案與圖素完整性
+        run: node scripts/verify-play-readiness.mjs
+
   rust-quality:
     name: Rust 格式、Clippy 與全套測試
     runs-on: ubuntu-latest
@@ -105,12 +108,12 @@ jobs:
       - name: 設定 Gradle 快取
         uses: gradle/actions/setup-gradle@v4
 
-      - name: 執行 Android Kotlin 編譯與 Lint 檢查
+      - name: 執行 Android 雙渠道 Kotlin 編譯與 Play Lint 檢查
         working-directory: mobile/android
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin :app:lintDebug --no-daemon
+          ./gradlew :app:compilePlayDebugKotlin :app:compileDirectDebugKotlin :app:lintPlayDebug --no-daemon
 
   security-audit:
     name: 相依套件安全稽核（Rust + npm）

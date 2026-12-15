@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BatteryCharging,
   Check,
+  ExternalLink,
   Fingerprint,
   KeyRound,
   LogOut,
@@ -9,12 +10,14 @@ import {
   RefreshCw,
   Shield,
   Smartphone,
+  Sparkles,
   Sun,
   Trash2,
   Type,
   User,
   Wifi,
 } from 'lucide-react';
+import { PRIVACY_POLICY_URL } from '../onboarding';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { LanguageSelector } from './LanguageSelector';
@@ -51,6 +54,7 @@ interface Props {
   onRecoveryUpdated?: (r: RecoveryStatus) => void;
   onProfileUpdated: (id: IdentityInfo) => void;
   onOpenAboutMe?: () => void;
+  onReopenOnboarding?: () => void;
   onLocked: () => void;
   onToast: (msg: string) => void;
 }
@@ -68,6 +72,7 @@ export const SettingsPanel: React.FC<Props> = ({
   onRecoveryUpdated,
   onProfileUpdated: _onProfileUpdated,
   onOpenAboutMe,
+  onReopenOnboarding,
   onLocked,
   onToast,
 }) => {
@@ -737,6 +742,38 @@ export const SettingsPanel: React.FC<Props> = ({
       </section>
 
       <BackupMigrationCard onToast={onToast} />
+
+      {/* 新手導覽與隱私權政策 */}
+      <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
+        <h2 className="font-bold text-base flex items-center gap-2">
+          <Sparkles className="w-5 h-5 text-[var(--accent)]" />
+          {t('settings.guideAndPrivacyTitle')}
+        </h2>
+        <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+          {t('settings.guideAndPrivacyDesc')}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {onReopenOnboarding && (
+            <button
+              type="button"
+              onClick={onReopenOnboarding}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-muted)] px-3.5 py-2 text-xs font-semibold cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>{t('settings.reopenGuideBtn')}</span>
+            </button>
+          )}
+          <a
+            href={PRIVACY_POLICY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-muted)] px-3.5 py-2 text-xs font-semibold"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[var(--verified)]" />
+            <span>{t('settings.privacyPolicyLink')}</span>
+          </a>
+        </div>
+      </section>
 
       <div className="pt-2 space-y-2">
         <button
