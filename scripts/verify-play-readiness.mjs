@@ -115,6 +115,7 @@ function checkDocsAndWorkflows() {
     'docs/privacy-policy.html',
     'docs/invite.html',
     'docs/GOOGLE_PLAY_RELEASE.md',
+    'docs/PLAY_LAUNCH_KIT.md',
     'docs/COLD_START_STRATEGY.md',
     '.github/workflows/google-play.yml',
     'scripts/generate-upload-keystore.ps1',
@@ -165,6 +166,26 @@ function checkPlayAssets() {
       fail(`feature_graphic_1024x500.png 尺寸應為 1024x500，目前為 ${width}x${height}`);
     }
   }
+
+  const shotsDir = assertExists('mobile/android/play-assets/screenshots');
+  if (shotsDir) {
+    const pngs = fs
+      .readdirSync(shotsDir)
+      .filter((n) => n.toLowerCase().endsWith('.png'))
+      .sort();
+    if (pngs.length < 2) {
+      fail(`play-assets/screenshots 至少需準備 2 張手機截圖，目前僅 ${pngs.length} 張`);
+    }
+    for (const file of pngs) {
+      const { width, height } = readPngDimensions(path.join(shotsDir, file));
+      const ratio = Math.max(width / height, height / width);
+      if (width < 320 || width > 3840 || height < 320 || height > 3840 || ratio > 2) {
+        fail(`截圖 ${file} (${width}x${height}) 不符合 Google Play 尺寸規範（320..3840 px 且長寬比 <= 2:1）`);
+      }
+    }
+  }
+
+  assertExists('mobile/android/fastlane/metadata/android/zh-TW/images/phoneScreenshots/1.png');
 }
 
 try {

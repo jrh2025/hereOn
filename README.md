@@ -15,6 +15,7 @@
 * **軟體規格書（開發者／共同維護者）**：[docs/SPECIFICATION.md](docs/SPECIFICATION.md)
 * **架構規劃報告（演進決策總覽）**：[《Hereon》 完全無伺服器去中心化社群平台：架構規劃報告.md](%E3%80%8AHereon%E3%80%8B%20%E5%AE%8C%E5%85%A8%E7%84%A1%E4%BC%BA%E6%9C%8D%E5%99%A8%E5%8E%BB%E4%B8%AD%E5%BF%83%E5%8C%96%E7%A4%BE%E7%BE%A4%E5%B9%B3%E5%8F%B0%EF%BC%9A%E6%9E%B6%E6%A7%8B%E8%A6%8F%E5%8A%83%E5%A0%B1%E5%91%8A.md)
 * **Google Play 上架指南**：[docs/GOOGLE_PLAY_RELEASE.md](docs/GOOGLE_PLAY_RELEASE.md)
+* **Google Play 上架衝刺與封閉測試工具包**：[docs/PLAY_LAUNCH_KIT.md](docs/PLAY_LAUNCH_KIT.md)
 * **隱私權政策與資料刪除說明**：[docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md)
 * **新手冷啟動解決方案規劃書**：[docs/COLD_START_STRATEGY.md](docs/COLD_START_STRATEGY.md)
 * **推廣文案工具包與社群預判 QA**：[docs/PROMOTION_KIT.md](docs/PROMOTION_KIT.md)
